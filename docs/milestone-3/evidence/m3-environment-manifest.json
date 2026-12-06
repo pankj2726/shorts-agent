@@ -126,7 +126,7 @@
     "github_connector": "unsupported in this environment",
     "authenticated_read_check": "GitHub API reads authenticated; Git transport push later succeeded after fine-grained token permissions were authorized. Token value was not printed or copied.",
     "remote_push_attempted": true,
-    "remote_push_result": "Successful: the reviewed M3 implementation commit was pushed; follow-up lint and handoff-status corrections are also included on origin/m3/rendering-integrity-rights.",
+    "remote_push_result": "Successful: the M3 implementation and lint/status follow-up were pushed; the current follow-up adds the missing Pillow dependency to the PR test workflow.",
     "pull_request_opened": true,
     "credential_handling": "Temporary askpass helper referenced the attached credential file; helper removed after use; token was not printed, copied into repository files, or embedded in a remote URL.",
     "remote_main_at_pr_creation": "ac60f8d61c6048340a9cd4d3d2ae73c0082cd13a",
@@ -142,6 +142,13 @@
       "reason": "The full-ruleset Ruff lint step reported import-order (I001) and open-file (SIM115) findings in tests; the workflow stopped before the unit-test step.",
       "follow_up": "A follow-up commit includes the CI-reported lint corrections; current checks are tracked on PR #14."
     },
-    "initial_pull_request_head_sha": "83296dd881d431304052826eb48097131aa50d69"
+    "initial_pull_request_head_sha": "83296dd881d431304052826eb48097131aa50d69",
+    "follow_up_pr_ci": {
+      "run_id": 47699875123,
+      "head_sha": "31da9b12800cfdaaedbf93c47d1b5ddea9076634",
+      "conclusion": "failure",
+      "reason": "The GitHub test job could not collect two render test modules because Pillow (PIL) was not installed by the CI workflow; 70 targeted tests passed locally with one FFmpeg integration skip.",
+      "correction": "The follow-up workflow now installs pillow>=10.2.0; the next PR check will verify the change."
+    }
   }
 }
