@@ -70,7 +70,7 @@
     "compileall": "PASS",
     "compileall_log": "compileall.log",
     "compileall_log_sha256": "1cb246f6fd249e0f696967ee677ad914338132e634b953de3762ef8d187b79f2",
-    "handoff_retest": "Full suite not rerun; owner-accepted 379/3 checkpoint and historical 389/3 log remain distinct. Current render-input snapshot hardening: 12 M3-focused files passed 209 tests with 2 skips; compileall passed. The skips were real FFmpeg integration (tools absent in current sandbox) and unconfigured live PostgreSQL.",
+    "handoff_retest": "No full-suite rerun was undertaken locally to reconcile the owner and historical counts. GitHub PR CI separately passed 394 tests with 4 skips on code/CI head 233d821. Current render-input snapshot hardening: 12 M3-focused files passed 209 tests with 2 skips; compileall passed.",
     "path_prefix": "workspace-local toolchain/bin (not included; verify against ffmpeg-packages.lock.txt)",
     "provider_calls": "none in the synthetic render integration test",
     "pytest_command": "pytest -q -rs",
@@ -80,8 +80,8 @@
     "pytest_result": "389 passed, 3 skipped (historical workspace log; preserved but not controlling under owner handoff)",
     "python_package_pins": "../environment/requirements-m3-test.lock.txt",
     "workspace_pytest_log_sha256": "08105d564f86c0df2a2d7a612d3e787438dfed1cd2b24e5db54356e8f7a7720d",
-    "post_snapshot_publish_gate_result": "36 passed in tests/test_publish_gate.py after same-open-snapshot upload hardening; raw output: pytest-publish-gate-post-snapshot.log; no full-suite rerun",
-    "full_suite_after_snapshot_hardening": "Not run. Preserve owner-accepted 379/3 and historical workspace 389/3; current render-input snapshot-focused subset passed 209/2.",
+    "post_snapshot_publish_gate_result": "36 passed in tests/test_publish_gate.py after same-open-snapshot upload hardening; raw output: pytest-publish-gate-post-snapshot.log; the full suite was not run in that earlier Arena checkpoint.",
+    "full_suite_after_snapshot_hardening": "No full-suite rerun in the Arena sandbox; separate GitHub PR CI run 47700020277 passed 394 tests with 4 skips on code/CI head 233d821. Keep distinct from owner-accepted 379/3 and historical workspace 389/3.",
     "post_snapshot_publish_gate_log_sha256": "9049ba1b93045fdcb2921a4789aef6914604f02ba46dddf61c308ae2c4470aca",
     "post_snapshot_compileall_log_sha256": "6cef575497cc1d8d3e86fcd70b3bfd59a657a6cb5d50825ce7df726a38d2d4f0",
     "post_snapshot_m3_focused_result": "HISTORICAL, before render-input TOCTOU hardening: 205 passed, 1 skipped across 12 files; included a real synthetic FFmpeg/ffprobe render and publisher snapshot regression.",
@@ -117,16 +117,16 @@
     "compileall_result": "passed",
     "compileall_log": "compileall-render-input-snapshot-final.log",
     "compileall_log_sha256": "9cf8de02e557d59d088025476801b4da3fd3cdfc1e499fab4baa383f152147b6",
-    "full_suite": "Not rerun; owner-accepted 379/3 checkpoint and historical workspace 389/3 remain separate.",
+    "full_suite": "No local full-suite rerun to reconcile the retained counts. GitHub PR CI on code/CI head 233d821 passed 394 tests with 4 skips; owner-accepted 379/3 and historical workspace 389/3 remain separate.",
     "real_ffmpeg_render": "Not rerun after snapshot changes; ffmpeg/ffprobe absent from current sandbox."
   },
   "git_handoff": {
     "branch": "m3/rendering-integrity-rights",
-    "review_state_at_capture": "65 M3 paths were reviewed and staged before the local commit; the implementation was pushed, and lint/status corrections were added as a follow-up on the same Draft PR branch.",
+    "review_state_at_capture": "65 M3 paths were reviewed and staged before the initial local commit; implementation, lint/CI dependency fixes, and handoff-status corrections were pushed as follow-up commits on the same Draft PR branch.",
     "github_connector": "unsupported in this environment",
     "authenticated_read_check": "GitHub API reads authenticated; Git transport push later succeeded after fine-grained token permissions were authorized. Token value was not printed or copied.",
     "remote_push_attempted": true,
-    "remote_push_result": "Successful: the M3 implementation and lint/status follow-up were pushed; the current follow-up adds the missing Pillow dependency to the PR test workflow.",
+    "remote_push_result": "Successful: the M3 implementation, lint corrections, current CI dependency fix, and handoff documentation are pushed on origin/m3/rendering-integrity-rights.",
     "pull_request_opened": true,
     "credential_handling": "Temporary askpass helper referenced the attached credential file; helper removed after use; token was not printed, copied into repository files, or embedded in a remote URL.",
     "remote_main_at_pr_creation": "ac60f8d61c6048340a9cd4d3d2ae73c0082cd13a",
@@ -148,7 +148,28 @@
       "head_sha": "31da9b12800cfdaaedbf93c47d1b5ddea9076634",
       "conclusion": "failure",
       "reason": "The GitHub test job could not collect two render test modules because Pillow (PIL) was not installed by the CI workflow; 70 targeted tests passed locally with one FFmpeg integration skip.",
-      "correction": "The follow-up workflow now installs pillow>=10.2.0; the next PR check will verify the change."
+      "correction": "Added pillow>=10.2.0 to CI; subsequent PR CI run 47700020277 passed 394 tests with 4 skips on code/CI head 233d821."
+    },
+    "code_workflow_ci_run": {
+      "run_id": 47700020277,
+      "url": "https://github.com/pankj2726/shorts-agent/actions/runs/47700020277",
+      "tested_head_sha": "233d8210031b4f5180b2d29da3e6a51518732551",
+      "conclusion": "success",
+      "pytest_result": "394 passed, 4 skipped",
+      "successful_steps": [
+        "critical Ruff lint",
+        "full Ruff lint",
+        "unit tests",
+        "preflight self-check",
+        "high-severity Bandit scan"
+      ],
+      "skips": [
+        "live PostgreSQL test",
+        "real FFmpeg/ffprobe render",
+        "router-matrix rendering case without modality constraint",
+        "router-matrix subtitle-formatting case without modality constraint"
+      ],
+      "count_note": "This GitHub-hosted PR CI result is distinct from the owner-accepted 379/3 checkpoint and historical workspace 389/3 log."
     }
   }
 }
