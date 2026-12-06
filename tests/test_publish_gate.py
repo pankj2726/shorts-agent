@@ -21,6 +21,8 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from pathlib import Path
 
 import pytest
 
@@ -156,8 +158,8 @@ def no_upload(monkeypatch):
     monkeypatch.setattr(publish, "_get_youtube_service", boom)
     # Belt and braces: the same guarantee if a future refactor moves the client
     # construction, by failing at the import site the upload actually uses.
-    from types import ModuleType
     import sys
+    from types import ModuleType
 
     fake_http = ModuleType("googleapiclient.http")
     fake_http.MediaFileUpload = boom
@@ -178,8 +180,8 @@ def uploadable(monkeypatch):
     Only used by the happy path, to prove the gate is passable. The refusal
     tests use no_upload instead and never get this far.
     """
-    from types import ModuleType
     import sys
+    from types import ModuleType
 
     fake_http = ModuleType("googleapiclient.http")
     fake_http.MediaFileUpload = lambda *a, **k: object()
@@ -609,10 +611,11 @@ def test_refused_publish_is_not_recorded_as_done(monkeypatch, tmp_path):
     This drives the real run_pipeline() end to end with every stage stubbed to
     succeed, so it exercises the shipped code path rather than a copy of it.
     """
+    import sys
+    from types import ModuleType
+
     from agent import main as agent_main
     from agent.modules import assets, db, notify, qa, render, tts
-    from types import ModuleType
-    import sys
 
     # Keep this pipeline test offline and independent of optional provider SDKs.
     research = ModuleType("agent.modules.research")
@@ -795,8 +798,8 @@ def test_upload_streams_the_same_hashed_snapshot_after_source_path_changes(
     state, configured, monkeypatch
 ):
     """A path replacement after verification cannot change uploaded bytes."""
-    from types import ModuleType
     import sys
+    from types import ModuleType
 
     original_bytes = state.read_bytes()
     approved_hash = _approve(state_file=state)
@@ -823,7 +826,7 @@ def test_upload_streams_the_same_hashed_snapshot_after_source_path_changes(
     fake_http.MediaIoBaseUpload = lambda stream, **_kwargs: _FakeMedia(stream)
     # Keep the regression meaningful if the implementation regresses to reopening
     # the path through MediaFileUpload after the approval check.
-    fake_http.MediaFileUpload = lambda path, **_kwargs: _FakeMedia(open(path, "rb"))
+    fake_http.MediaFileUpload = lambda path, **_kwargs: _FakeMedia(BytesIO(Path(path).read_bytes()))
     fake_googleapiclient = ModuleType("googleapiclient")
     fake_googleapiclient.__path__ = []
     fake_googleapiclient.http = fake_http

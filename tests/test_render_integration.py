@@ -192,6 +192,7 @@ def test_render_uses_hash_bound_input_snapshots_after_source_paths_are_replaced(
 ):
     """No renderer/QA stage may reopen a source path after rights verification."""
     from PIL import Image
+
     from agent.modules import qa, render_contract
 
     registry = tmp_path / "rights"

@@ -99,7 +99,7 @@
   "repository_path_normalization": "Workspace-absolute artifact and lock paths were normalized to repository-relative paths. The bundled Debian font copyright notice and the rendered MP4 and retained raw pytest/compileall logs remain byte-identical to their source files.",
   "render_input_snapshot_hardening": {
     "updated_on_local": "2026-12-06",
-    "code_state": "Implemented in the isolated M3 worktree and committed locally; GitHub reads authenticated, but branch push was denied with HTTP 403 and no PR exists.",
+    "code_state": "Implemented in the isolated M3 worktree, pushed to origin, and open as Draft PR #14 against main; unmerged and undeployed.",
     "private_snapshots": [
       "voice_audio",
       "captions_vtt",
@@ -122,12 +122,26 @@
   },
   "git_handoff": {
     "branch": "m3/rendering-integrity-rights",
-    "review_state_at_capture": "65 M3 paths staged after local review; no local commit existed at this pre-commit evidence snapshot.",
+    "review_state_at_capture": "65 M3 paths were reviewed and staged before the local commit; the implementation was pushed, and lint/status corrections were added as a follow-up on the same Draft PR branch.",
     "github_connector": "unsupported in this environment",
-    "authenticated_read_check": "GitHub credential authenticated /user and repository reads; token value was not printed or copied.",
+    "authenticated_read_check": "GitHub API reads authenticated; Git transport push later succeeded after fine-grained token permissions were authorized. Token value was not printed or copied.",
     "remote_push_attempted": true,
-    "remote_push_result": "GitHub returned HTTP 403: permission to push to pankj2726/shorts-agent.git denied; remote feature branch was not created.",
-    "pull_request_opened": false,
-    "credential_handling": "Temporary askpass helper referenced the attached credential file; helper removed after use; no credential helper or credential file was written by Git."
+    "remote_push_result": "Successful: the reviewed M3 implementation commit was pushed; follow-up lint and handoff-status corrections are also included on origin/m3/rendering-integrity-rights.",
+    "pull_request_opened": true,
+    "credential_handling": "Temporary askpass helper referenced the attached credential file; helper removed after use; token was not printed, copied into repository files, or embedded in a remote URL.",
+    "remote_main_at_pr_creation": "ac60f8d61c6048340a9cd4d3d2ae73c0082cd13a",
+    "pull_request_number": 14,
+    "pull_request_url": "https://github.com/pankj2726/shorts-agent/pull/14",
+    "pull_request_state": "open",
+    "pull_request_draft": true,
+    "pull_request_base": "main",
+    "initial_pr_ci": {
+      "run_id": 47699647764,
+      "head_sha": "83296dd881d431304052826eb48097131aa50d69",
+      "conclusion": "failure",
+      "reason": "The full-ruleset Ruff lint step reported import-order (I001) and open-file (SIM115) findings in tests; the workflow stopped before the unit-test step.",
+      "follow_up": "A follow-up commit includes the CI-reported lint corrections; current checks are tracked on PR #14."
+    },
+    "initial_pull_request_head_sha": "83296dd881d431304052826eb48097131aa50d69"
   }
 }

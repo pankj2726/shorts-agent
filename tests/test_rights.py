@@ -8,7 +8,6 @@ import pytest
 
 from agent.modules import rights
 
-
 ACTIONS = ["render", "platform_upload", "public_distribution"]
 
 

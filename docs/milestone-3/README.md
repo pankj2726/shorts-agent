@@ -1,6 +1,6 @@
 # Milestone 3 — rendering integrity and rights controls
 
-**Status: isolated M3 branch; render-input TOCTOU fix implemented and offline-focused checks passed. No remote push or Draft PR has been completed: GitHub authenticated the credential for read access but rejected the branch push with HTTP 403; no remote branch or PR was created. Not merged, deployed, published, or scheduled.**\
+**Status: M3 branch pushed; Draft PR [#14](https://github.com/pankj2726/shorts-agent/pull/14) is open against `main`. It remains unmerged, undeployed, unpublished, and unscheduled.**\
 **Baseline:** `df620f177975e2a0ff0513660d7b6ba3bd81d233`\
 **Documentation:** `docs/milestone-3/` in this repository\
 **Branch:** `m3/rendering-integrity-rights`

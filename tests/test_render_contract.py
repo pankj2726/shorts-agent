@@ -6,7 +6,6 @@ import pytest
 
 from agent.modules import render_contract
 
-
 SCENES = [
     {"time_s": 0, "visual": "A cobalt clock opens", "search_keyword": "blue clock"},
     {"time_s": 2.3, "visual": "A paper plane turns", "search_keyword": "paper plane"},
