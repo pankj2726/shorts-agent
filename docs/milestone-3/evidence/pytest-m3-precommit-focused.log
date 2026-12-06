@@ -1,0 +1,6 @@
+........................................................................ [ 34%]
+...............s........................................................ [ 69%]
+..............................................................           [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_db.py:189: needs a live PostgreSQL server; not configured in this sandbox. M3 validates the additive DDL statically and migrates SQLite locally; no managed database was contacted.
+205 passed, 1 skipped in 91.06s (0:01:31)

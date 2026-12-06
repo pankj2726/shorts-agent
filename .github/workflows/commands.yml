@@ -1,53 +1,20 @@
-name: Telegram Commands
+name: Telegram Commands (Disabled)
 
+# Telegram polling and GitHub-variable remote control are disabled by project
+# policy. Keep only a manual diagnostic entry so the retired integration's
+# status is visible without periodic jobs, secrets, or repository writes.
 on:
-  schedule:
-    # Poll every 10 minutes for /status /pause /resume
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
-env:
-  TZ: Asia/Kolkata
-  PYTHONUNBUFFERED: "1"
-  # State store. DB_BACKEND defaults to sqlite when the variable is unset or
-  # blank; set it to 'postgres' plus the DATABASE_URL secret to switch.
-  DB_BACKEND: ${{ vars.DB_BACKEND }}
-  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+permissions:
+  contents: read
 
 jobs:
-  commands:
+  disabled:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-
-      - name: Install deps
-        run: pip install -r requirements.txt
-
-      - name: Unpack ENV_FILE if provided
-        env:
-          ENV_FILE_CONTENT: ${{ secrets.ENV_FILE }}
+      - name: Confirm disabled integration
         run: |
-          if [ -n "$ENV_FILE_CONTENT" ]; then
-            printf '%s\n' "$ENV_FILE_CONTENT" > .env
-            echo ".env written from ENV_FILE secret."
-          else
-            echo "::warning::secret ENV_FILE is empty; continuing without .env"
-          fi
-
-      - name: Process Telegram commands
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GH_PAT: ${{ secrets.GH_PAT }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PAUSE_PUBLISHING: ${{ vars.PAUSE_PUBLISHING }}
-          GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python -m agent.main commands
+          echo "Telegram commands are disabled by project policy."
+          echo "No Telegram polling, secrets, repository-variable writes, or approval actions were performed."

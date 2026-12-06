@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180" role="img" aria-labelledby="title desc">
+  <title id="title">Shorts Agent M3 rendering integrity and rights architecture</title>
+  <desc id="desc">An isolated M3 implementation adds a storyboard frame contract, deterministic card rendering, independent FFmpeg and ffprobe quality assurance, hash-bound rights evidence and persisted approval gates. The ordinary pipeline remains blocked; only a synthetic local render was tested. No provider, database, publishing, or scheduling action was performed.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1020"/><stop offset="1" stop-color="#121b30"/></linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#172641"/><stop offset="1" stop-color="#142039"/></linearGradient>
+    <filter id="shadow" x="-12%" y="-18%" width="124%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000" flood-opacity=".30"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9eb0cb"/></marker>
+    <marker id="arrowGreen" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#61d5b2"/></marker>
+    <marker id="arrowAmber" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f5bd57"/></marker>
+    <marker id="arrowRed" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#fb7185"/></marker>
+    <style>
+      .title{font:700 30px Arial,sans-serif;fill:#f4f7fb}.sub{font:14px Arial,sans-serif;fill:#adbbd0}
+      .section{font:700 17px Arial,sans-serif;fill:#e8eef7;letter-spacing:.3px}.cardtitle{font:700 16px Arial,sans-serif;fill:#f7f9fc}
+      .fn{font:700 13px 'Courier New',monospace;fill:#c2d1e6}.body{font:13px Arial,sans-serif;fill:#d0dbea}.small{font:12px Arial,sans-serif;fill:#aebbd0}
+      .badge{font:700 11px Arial,sans-serif;letter-spacing:.5px;fill:#f5f7fb}.paneltitle{font:700 15px Arial,sans-serif;fill:#e8eef7}.panelbody{font:13px Arial,sans-serif;fill:#ccd8e8}
+      .arrow{fill:none;stroke:#9eb0cb;stroke-width:2.5;marker-end:url(#arrow)}.arrowG{fill:none;stroke:#61d5b2;stroke-width:2.7;marker-end:url(#arrowGreen)}
+      .arrowA{fill:none;stroke:#f5bd57;stroke-width:2.5;marker-end:url(#arrowAmber)}.arrowR{fill:none;stroke:#fb7185;stroke-width:2.6;marker-end:url(#arrowRed)}
+      .dashed{stroke-dasharray:8 6}
+    </style>
+  </defs>
+  <rect width="1600" height="1180" fill="url(#bg)"/>
+  <rect x="28" y="22" width="1544" height="92" rx="18" fill="url(#head)" stroke="#2b3c58"/>
+  <text x="56" y="59" class="title">Shorts Agent · M3 render integrity &amp; rights</text>
+  <text x="56" y="87" class="sub">Baseline df620f177975e2a0ff0513660d7b6ba3bd81d233 · branch m3/rendering-integrity-rights · IN PROGRESS</text>
+  <rect x="1275" y="42" width="268" height="38" rx="19" fill="#332533" stroke="#fb7185"/>
+  <circle cx="1297" cy="61" r="6" fill="#fb7185"/><text x="1313" y="66" class="badge">NO PROD RUN / NO PUBLISH</text>
+
+  <!-- Production preflight status -->
+  <rect x="48" y="136" width="1504" height="126" rx="16" fill="#261e2c" stroke="#fb7185" stroke-width="1.6" filter="url(#shadow)"/>
+  <rect x="48" y="136" width="8" height="126" rx="4" fill="#fb7185"/>
+  <text x="74" y="168" class="cardtitle">NORMAL PIPELINE · STILL BLOCKED AT PREFLIGHT</text>
+  <text x="74" y="194" class="fn">agent.main.run_pipeline() → approval_gate()</text>
+  <text x="74" y="221" class="body"><tspan x="74">Current approval delivery channel list is empty; the normal pipeline stops before research, TTS, assets, and render.</tspan><tspan x="74" dy="20">M3 did not run the pipeline entry point, make provider calls, use personal media, or connect to YouTube/PostgreSQL.</tspan></text>
+  <rect x="1324" y="166" width="194" height="48" rx="14" fill="#3a202b" stroke="#fb7185"/>
+  <text x="1421" y="186" text-anchor="middle" class="badge">STOP · NO APPROVER</text>
+  <text x="1421" y="202" text-anchor="middle" class="small">fail closed by default</text>
+
+  <!-- Executed synthetic test path -->
+  <text x="52" y="304" class="section">EXECUTED LOCAL TEST PATH · SYNTHETIC INPUTS ONLY</text>
+  <path d="M385 431 H421" class="arrowG"/>
+  <path d="M759 431 H795" class="arrowG"/>
+  <path d="M1133 431 H1169" class="arrowG"/>
+  <rect x="389" y="403" width="34" height="23" rx="11" fill="#183932" stroke="#61d5b2"/><text x="406" y="419" text-anchor="middle" class="badge">DATA</text>
+  <rect x="763" y="403" width="30" height="23" rx="11" fill="#183932" stroke="#61d5b2"/><text x="778" y="419" text-anchor="middle" class="badge">MP4</text>
+  <rect x="1138" y="403" width="26" height="23" rx="11" fill="#183932" stroke="#61d5b2"/><text x="1151" y="419" text-anchor="middle" class="badge">QA</text>
+
+  <g filter="url(#shadow)">
+    <rect x="48" y="332" width="337" height="206" rx="16" fill="#19263a" stroke="#8298b8" stroke-width="1.5"/>
+    <rect x="48" y="332" width="7" height="206" rx="3" fill="#8298b8"/>
+    <text x="70" y="363" class="cardtitle">1 · TEST FIXTURES</text>
+    <text x="70" y="389" class="fn">15s sine WAV + VTT + 3 scenes</text>
+    <text x="70" y="419" class="body"><tspan x="70">Synthetic local audio, three test captions,</tspan><tspan x="70" dy="19">and a deterministic storyboard.</tspan><tspan x="70" dy="19">No edge-tts, stock, music, model, or API.</tspan></text>
+    <text x="70" y="516" class="small">No personal or production asset</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="422" y="332" width="337" height="206" rx="16" fill="#1b2d36" stroke="#61d5b2" stroke-width="1.5"/>
+    <rect x="422" y="332" width="7" height="206" rx="3" fill="#61d5b2"/>
+    <text x="444" y="363" class="cardtitle">2 · STORYBOARD CONTRACT</text>
+    <text x="444" y="389" class="fn">shorts-render-v1 · 1080×1920 · 30fps</text>
+    <text x="444" y="419" class="body"><tspan x="444">Start times quantized to frames; scene</tspan><tspan x="444" dy="19">visual, search keyword, and time labels</tspan><tspan x="444" dy="19">become pixels; plan is SHA-256 bound.</tspan></text>
+    <text x="444" y="516" class="small">Rejects empty, unordered, or collapsed scenes</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="796" y="332" width="337" height="206" rx="16" fill="#1b2d36" stroke="#61d5b2" stroke-width="1.5"/>
+    <rect x="796" y="332" width="7" height="206" rx="3" fill="#61d5b2"/>
+    <text x="818" y="363" class="cardtitle">3 · LOCAL RENDERER</text>
+    <text x="818" y="389" class="fn">render_short() · FFmpeg 7.1.5</text>
+    <text x="818" y="419" class="body"><tspan x="818">Private input snapshots; rights and render use</tspan><tspan x="818" dy="19">the same bytes. Voice, captions, font, scene,</tspan><tspan x="818" dy="19">music hashes; stock opt-in, no fallback.</tspan></text>
+    <text x="818" y="516" class="small">No silent stock/card/generated fallback</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="1170" y="332" width="382" height="206" rx="16" fill="#20293a" stroke="#9eb0cb" stroke-width="1.5"/>
+    <rect x="1170" y="332" width="7" height="206" rx="3" fill="#9eb0cb"/>
+    <text x="1192" y="363" class="cardtitle">4 · INDEPENDENT QA</text>
+    <text x="1192" y="389" class="fn">ffprobe + loudness + caption pixels + rights</text>
+    <text x="1192" y="419" class="body"><tspan x="1192">15.0s · 450 frames · H.264/AAC · −13.97 LUFS.</tspan><tspan x="1192" dy="19">Three caption cues sampled at 2/8/13s.</tspan><tspan x="1192" dy="19">Pixel check only; no OCR or semantic review.</tspan></text>
+    <text x="1192" y="516" class="small">Synthetic render passed; human review still required</text>
+  </g>
+
+  <!-- Rights, persistence and external publish gate -->
+  <text x="52" y="584" class="section">HASH-BOUND RIGHTS + APPROVAL/PUBLISH BOUNDARY</text>
+  <path d="M390 727 H426" class="arrowA"/>
+  <path d="M780 727 H816" class="arrow"/>
+  <path d="M1170 727 H1206" class="arrowR dashed"/>
+  <rect x="392" y="699" width="30" height="23" rx="11" fill="#3d3020" stroke="#f5bd57"/><text x="407" y="715" text-anchor="middle" class="badge">QA</text>
+  <rect x="784" y="699" width="28" height="23" rx="11" fill="#202b3d" stroke="#9eb0cb"/><text x="798" y="715" text-anchor="middle" class="badge">DB</text>
+  <rect x="1140" y="699" width="62" height="23" rx="11" fill="#3a202b" stroke="#fb7185"/><text x="1171" y="715" text-anchor="middle" class="badge">NOT RUN</text>
+
+  <g filter="url(#shadow)">
+    <rect x="48" y="613" width="342" height="228" rx="16" fill="#28251e" stroke="#f5bd57" stroke-width="1.5"/>
+    <rect x="48" y="613" width="7" height="228" rx="3" fill="#f5bd57"/>
+    <text x="70" y="644" class="cardtitle">5 · RIGHTS REGISTRY</text>
+    <text x="70" y="672" class="fn">asset SHA + record + evidence SHA</text>
+    <text x="70" y="702" class="body"><tspan x="70">Pre-render requires verified render rights.</tspan><tspan x="70" dy="19">QA and publish recheck the snapshot and evidence.</tspan><tspan x="70" dy="19">Publish requires upload + distribution actions,</tspan><tspan x="70" dy="19">commercial/both scope, and no unhandled credit.</tspan></text>
+    <text x="70" y="820" class="small">Production TTS/stock rights evidence absent</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="427" y="613" width="353" height="228" rx="16" fill="#20293a" stroke="#9eb0cb" stroke-width="1.5"/>
+    <rect x="427" y="613" width="7" height="228" rx="3" fill="#9eb0cb"/>
+    <text x="449" y="644" class="cardtitle">6 · QA ATTESTATION</text>
+    <text x="449" y="672" class="fn">QA JSON + output SHA-256 + contract v1</text>
+    <text x="449" y="702" class="body"><tspan x="449">Pipeline clears stale attestations before rerun.</tspan><tspan x="449" dy="19">After QA, stores report, exact MP4 hash,</tspan><tspan x="449" dy="19">and render-contract version in state.</tspan><tspan x="449" dy="19">SQLite migration tested; PG DDL static only.</tspan></text>
+    <text x="449" y="820" class="small">Persisted QA is not human approval</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="817" y="613" width="353" height="228" rx="16" fill="#20293a" stroke="#9eb0cb" stroke-width="1.5"/>
+    <rect x="817" y="613" width="7" height="228" rx="3" fill="#9eb0cb"/>
+    <text x="839" y="644" class="cardtitle">7 · HUMAN APPROVAL</text>
+    <text x="839" y="672" class="fn">grant() / verify() recheck QA + rights</text>
+    <text x="839" y="702" class="body"><tspan x="839">Grant requires the current QA report, output</tspan><tspan x="839" dy="19">digest, publish rights, and operator credentials.</tspan><tspan x="839" dy="19">The approval binds to exact MP4 bytes and</tspan><tspan x="839" dy="19">is rechecked before any upload attempt.</tspan></text>
+    <text x="839" y="820" class="small">No approval was requested or granted</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="1207" y="613" width="345" height="228" rx="16" fill="#261e2c" stroke="#fb7185" stroke-width="1.5"/>
+    <rect x="1207" y="613" width="7" height="228" rx="3" fill="#fb7185"/>
+    <text x="1229" y="644" class="cardtitle">8 · YOUTUBE UPLOAD</text>
+    <text x="1229" y="672" class="fn">upload_short() · exact-file SHA gate</text>
+    <text x="1229" y="702" class="body"><tspan x="1229">Publisher copies and hashes a private snapshot,</tspan><tspan x="1229" dy="19">rechecks approval + QA/rights, then streams</tspan><tspan x="1229" dy="19">from that same open handle. No API call or</tspan><tspan x="1229" dy="19">upload/schedule was made in M3.</tspan></text>
+    <text x="1229" y="820" class="small">External write boundary · not authorized here</text>
+  </g>
+
+  <!-- open decisions -->
+  <rect x="48" y="878" width="1504" height="184" rx="17" fill="#151e31" stroke="#506786" stroke-width="1.5"/>
+  <text x="72" y="911" class="paneltitle">OPEN OWNER DECISIONS · KEEP M3 IN PROGRESS</text>
+  <text x="72" y="943" class="panelbody"><tspan x="72">• Confirm personal vs commercial/monetized use; publication currently requires commercial-or-both rights.</tspan><tspan x="72" dy="24">• Approve TTS provider/voice and exact-output evidence; no production voice rights record exists.</tspan><tspan x="72" dy="24">• Decide attribution placement, stock-source/network permissions, and a real human approval channel.</tspan><tspan x="72" dy="24">• Choose human QA criteria and whether a live isolated PostgreSQL migration test is required.</tspan></text>
+  <rect x="1223" y="892" width="300" height="42" rx="14" fill="#3a202b" stroke="#fb7185"/>
+  <text x="1373" y="918" text-anchor="middle" class="badge">NO MERGE · DEPLOY · PUBLISH</text>
+
+  <!-- Footer -->
+  <rect x="48" y="1090" width="1504" height="48" rx="14" fill="#10182a" stroke="#263853"/>
+  <circle cx="77" cy="1114" r="6" fill="#61d5b2"/><text x="92" y="1119" class="small">exercised synthetic local path</text>
+  <circle cx="320" cy="1114" r="6" fill="#f5bd57"/><text x="335" y="1119" class="small">rights/provider boundary</text>
+  <circle cx="543" cy="1114" r="6" fill="#fb7185"/><text x="558" y="1119" class="small">blocked external write / approval</text>
+  <line x1="839" y1="1114" x2="895" y2="1114" stroke="#9eb0cb" stroke-width="2.5" marker-end="url(#arrow)"/><text x="909" y="1119" class="small">data flow</text>
+  <line x1="1054" y1="1114" x2="1104" y2="1114" stroke="#fb7185" stroke-width="2.3" stroke-dasharray="7 5"/><text x="1118" y="1119" class="small">not executed</text>
+  <text x="1530" y="1119" text-anchor="end" class="small">Review evidence only · 2026-12-06</text>
+</svg>

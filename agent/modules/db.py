@@ -79,6 +79,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         script_qa_ok    INTEGER DEFAULT 0,
         render_path     TEXT,
         render_qa_ok    INTEGER DEFAULT 0,
+        render_qa_json  TEXT,
+        render_output_sha256 TEXT,
+        render_contract_version TEXT,
         yt_video_id     TEXT,
         yt_status       TEXT,       -- private | public | scheduled | failed
         publish_at      TEXT,       -- ISO8601
@@ -144,6 +147,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         approved_by  TEXT,   -- identity from SHORTS_APPROVER_ALLOWLIST
         channel      TEXT,   -- how the decision arrived (cli now, web/android in P4)
         content_hash TEXT,   -- sha256 of the approved render; binds the grant to bytes
+        rights_snapshot_sha256 TEXT, -- exact rights manifest reviewed with this render
         granted_at   DATETIME,
         expires_at   DATETIME,
         revoked_at   DATETIME,
@@ -152,4 +156,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
     CREATE INDEX IF NOT EXISTS approvals_video_idx ON approvals (video_id);
     """)
+
+    # Additive M3 migration for pre-existing personal SQLite state stores.
+    # These fields bind a passing technical-QA report to the exact MP4 bytes.
+    video_columns = {row[1] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
+    for column, sql_type in (
+        ("render_qa_json", "TEXT"),
+        ("render_output_sha256", "TEXT"),
+        ("render_contract_version", "TEXT"),
+    ):
+        if column not in video_columns:
+            conn.execute(f"ALTER TABLE videos ADD COLUMN {column} {sql_type}")
+
+    # An approval binds both the rendered bytes and the exact rights manifest
+    # that was reviewed alongside those bytes. Legacy rows remain NULL and are
+    # intentionally refused by approvals.verify().
+    approval_columns = {row[1] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+    if "rights_snapshot_sha256" not in approval_columns:
+        conn.execute("ALTER TABLE approvals ADD COLUMN rights_snapshot_sha256 TEXT")
     conn.commit()

@@ -1,0 +1,153 @@
+{
+  "policy_id": "PAN-31-disposable-render-runner-v1",
+  "status": "prepared_not_provisioned",
+  "provisioning_authorized": false,
+  "runtime_tested": false,
+  "purpose": "Disposable offline render and renderer-candidate evaluation only",
+  "engine": {
+    "type": "rootless_oci",
+    "implementation": "Podman rootless or an equivalently reviewed OCI engine",
+    "implementation_version": null,
+    "implementation_version_must_be_pinned": true,
+    "image_reference": null,
+    "image_digest_sha256": null,
+    "image_digest_must_be_pinned": true,
+    "requirement": "Do not launch until the engine and immutable image digest have been recorded and the owner has authorized this resource/network boundary."
+  },
+  "network": {
+    "mode": "none",
+    "dns": false,
+    "egress_allowlist": [],
+    "ingress_ports": [],
+    "host_network": false,
+    "host_gateway": false,
+    "cloud_metadata": false,
+    "proxy_environment": false,
+    "requirement": "Runtime network is disabled. Dependency installation must use pre-staged, lockfile-verified packages; do not add registry access to the render run."
+  },
+  "filesystem": {
+    "root_read_only": true,
+    "working_directory": "/work",
+    "run_as_uid": 65532,
+    "run_as_gid": 65532,
+    "mounts": [
+      {
+        "name": "candidate_source",
+        "target": "/source",
+        "mode": "read_only",
+        "source_digest_required": true
+      },
+      {
+        "name": "dependency_store",
+        "target": "/deps",
+        "mode": "read_only",
+        "lockfile_hash_required": true
+      },
+      {
+        "name": "rights_cleared_test_inputs",
+        "target": "/input",
+        "mode": "read_only",
+        "asset_sha256_manifest_required": true
+      },
+      {
+        "name": "test_output_only",
+        "target": "/out",
+        "mode": "read_write",
+        "host_quota_bytes": 1073741824,
+        "only_writable_host_mount": true
+      }
+    ],
+    "tmpfs": [
+      {
+        "target": "/tmp",
+        "size_bytes": 1073741824,
+        "nodev": true,
+        "nosuid": true,
+        "noexec": true
+      },
+      {
+        "target": "/work",
+        "size_bytes": 2147483648,
+        "nodev": true,
+        "nosuid": true,
+        "noexec": false
+      }
+    ],
+    "forbidden_mounts": ["host_home", "host_root", "host_ssh", "host_cloud_config", "docker_or_podman_socket", "host_proc", "host_sys", "credential_files"]
+  },
+  "process_isolation": {
+    "drop_capabilities": ["ALL"],
+    "no_new_privileges": true,
+    "seccomp": "engine_default_enforcing_profile",
+    "apparmor_or_selinux": "enforcing_when_supported",
+    "privileged": false,
+    "pid_namespace": "private",
+    "ipc_namespace": "private",
+    "uts_namespace": "private",
+    "user_namespace": "rootless",
+    "devices": [],
+    "pids_limit": 128,
+    "memory_limit_bytes": 4294967296,
+    "memory_swap_limit_bytes": 4294967296,
+    "cpu_limit": 2,
+    "shm_limit_bytes": 536870912,
+    "wall_clock_timeout_seconds": 900
+  },
+  "environment": {
+    "inherit_host_environment": false,
+    "allowlist": ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ", "PYTHONNOUSERSITE"],
+    "home": "/tmp/runner-home",
+    "temporary_directory": "/tmp",
+    "secret_variables_passed": [],
+    "deny_variable_name_patterns": [".*KEY.*", ".*TOKEN.*", ".*SECRET.*", ".*PASSWORD.*", ".*CREDENTIAL.*", "DATABASE_URL", ".*_PROXY"],
+    "requirement": "Construct the environment from an empty environment; never forward GitHub, cloud, database, YouTube, Telegram, package-registry, model-provider, SSH, or proxy credentials."
+  },
+  "runtime_matrix": [
+    {
+      "target": "shorts-agent M3 tests",
+      "python": "3.13.18",
+      "ffmpeg_debian": "7.1.5-0+deb13u1",
+      "ffmpeg_package_lock": "docs/milestone-3/evidence/ffmpeg-packages.lock.txt",
+      "python_package_lock": "docs/milestone-3/environment/requirements-m3-test.lock.txt"
+    },
+    {
+      "target": "MakeMyClip static-to-runtime candidate test",
+      "node_minimum": "24",
+      "node_exact_patch_and_binary_sha256": null,
+      "package_manager": "pnpm 12.16.1",
+      "package_lock_sha256": "27ea41239059715981e85ec5acd7fbc5e2e3b81cae09b6e60e1d9eef6b5f0457",
+      "install_lifecycle_scripts": "review-and-explicitly-allow-inside-runner-only"
+    },
+    {
+      "target": "HyperFrames local-render candidate test",
+      "node_minimum": "22.19.0",
+      "node_exact_patch_and_binary_sha256": null,
+      "bun": "1.4.4",
+      "bun_binary_sha256": null,
+      "browser_build_and_sha256": null,
+      "package_lock_sha256": "dace52a2adffa71e374c4ec5c8a2b291fddba02b4c326d3d6a10e6be75d21cdb",
+      "install_lifecycle_scripts": "review-and-explicitly-allow-inside-runner-only"
+    }
+  ],
+  "cleanup": {
+    "container_remove_on_exit": true,
+    "destroy_after_each_candidate": true,
+    "ephemeral_work_and_cache": true,
+    "no_shared_dependency_cache_between_candidates": true,
+    "copy_out_only_scanned_artifacts": true,
+    "remove_runner_after_artifact_capture": true,
+    "verify_destroyed_runtime_id": true
+  },
+  "authorization_and_evidence": {
+    "owner_authorization_required_before_creation": true,
+    "required_before_first_run": [
+      "explicit resource/network-boundary authorization",
+      "immutable OCI image digest and engine version",
+      "candidate commit and source-tree digest",
+      "dependency lockfile hashes and reviewed lifecycle scripts",
+      "rights-cleared test input hashes",
+      "secret-isolation and no-network validation results",
+      "resource-limit and cleanup validation results"
+    ]
+  }
+}

@@ -51,7 +51,7 @@ BEHAVIOUR_VARS += [
     "SHORTS_BUDGET_PERIOD_S",
     # Approval gating. A stray value in the developer shell would flip the
     # pipeline guard for the whole suite.
-    "APPROVAL_REQUIRED",
+    "APPROVAL_REQUIRED", "SHORTS_RENDER_MODE",
     # Approval records. Without clearing these, an operator's allowlist or
     # token in the developer shell would let the publish gate open in tests
     # that are asserting it stays shut.

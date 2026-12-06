@@ -8,6 +8,7 @@ Capabilities:
 """
 import itertools
 import logging
+import math
 import os
 import re
 from pathlib import Path
@@ -28,8 +29,8 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Noto Sans,70,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,360,1
-Style: Highlight,Noto Sans,74,&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,80,80,360,1
+Style: Default,DejaVu Sans,70,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,360,1
+Style: Highlight,DejaVu Sans,74,&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,80,80,360,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -62,6 +63,11 @@ def _parse_vtt_timestamp(ts_str: str) -> int:
     return 0
 
 
+def _escape_ass_text(value: str) -> str:
+    """Escape source caption text so it cannot inject ASS override commands."""
+    return str(value).replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+
+
 def vtt_to_ass(vtt_path: Path | str, ass_path: Path | str, chunk_words: int = 4) -> Path:
     """
     Convert a WebVTT word-timestamp file into a styled ASS subtitle file
@@ -92,26 +98,44 @@ def vtt_to_ass(vtt_path: Path | str, ass_path: Path | str, chunk_words: int = 4)
                 words.append({"word": text, "start_ms": start_ms, "end_ms": end_ms})
         i += 1
 
+    if isinstance(chunk_words, bool) or not isinstance(chunk_words, int) or chunk_words < 1:
+        raise ValueError("chunk_words must be a positive integer")
+
     events: list[str] = []
-    # Group words into short readable chunks for Shorts
-    for start_idx in range(0, len(words), chunk_words):
-        chunk = words[start_idx : start_idx + chunk_words]
-        if not chunk:
-            continue
+    # Group word-boundary cues into short readable chunks, but reset at long
+    # pauses. Without this gap boundary, words from a later sentence could be
+    # shown at the beginning of the video just because they share a 4-cue batch.
+    max_kinetic_gap_ms = 900
+    chunks: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for word in words:
+        if current and (
+            len(current) >= chunk_words
+            or word["start_ms"] - current[-1]["end_ms"] > max_kinetic_gap_ms
+        ):
+            chunks.append(current)
+            current = []
+        current.append(word)
+    if current:
+        chunks.append(current)
+
+    # For each active cue in a chunk, display its short neighboring chunk with
+    # the current cue highlighted. Timing remains the cue's own interval.
+    for chunk in chunks:
         chunk_start_ms = chunk[0]["start_ms"]
         chunk_end_ms = chunk[-1]["end_ms"]
 
-        # For each word in chunk, create an event highlighting that specific word
         for active_word in chunk:
             w_start = _ms_to_ass_time(max(chunk_start_ms, active_word["start_ms"]))
             w_end = _ms_to_ass_time(min(chunk_end_ms, active_word["end_ms"]))
 
             formatted_words = []
             for w in chunk:
+                safe_word = _escape_ass_text(w["word"])
                 if w is active_word:
-                    formatted_words.append(r"{\c&H0000FFFF\b1\fscx108\fscy108}" + w["word"] + r"{\r}")
+                    formatted_words.append(r"{\c&H0000FFFF\b1\fscx108\fscy108}" + safe_word + r"{\r}")
                 else:
-                    formatted_words.append(w["word"])
+                    formatted_words.append(safe_word)
 
             display_text = " ".join(formatted_words)
             event_line = f"Dialogue: 0,{w_start},{w_end},Default,,0,0,0,,{display_text}"
@@ -242,53 +266,37 @@ def validate_captions(
     tolerance_s: float = VTT_SYNC_TOLERANCE_S,
     require_sync: bool = True,
 ) -> dict[str, Any]:
-    """
-    Validate a WebVTT caption file against the audio it belongs to.
-
-    Checks structure, every cue's timestamps, cue ordering, and whether the last
-    cue runs past the end of the audio by more than `tolerance_s`.
-
-    Overlapping cues are permitted: word-level kinetic captions overlap by
-    design, and overlap is a styling choice rather than a correctness error.
-    Ordering is still enforced on cue start times, so a cue that begins before
-    its predecessor is reported.
-
-    The result always reports whether synchronization was actually checked.
-    It never claims captions are in sync when the audio duration was unknown —
-    the previous implementation returned "Captions valid and in sync" after
-    checking only that the file existed and exceeded 20 bytes.
-
-    Returns {passed, reason, sync_checked, cues, last_cue_end_s,
-             audio_duration_s, tolerance_s}.
-    """
-    result: dict[str, Any] = {
-        "passed": False,
-        "reason": "",
-        "sync_checked": False,
-        "cues": 0,
-        "last_cue_end_s": None,
-        "audio_duration_s": audio_duration_s,
-        "tolerance_s": tolerance_s,
-    }
-
+    """Read and validate a WebVTT file against its encoded audio duration."""
     path = Path(vtt_or_ass_path)
+    result = _caption_result(audio_duration_s, tolerance_s)
     if path.suffix.lower() == ".ass":
         result["reason"] = (
             "sync validation is implemented for WebVTT only; an ASS file cannot "
             "be validated here - validate the source VTT before converting"
         )
         return result
-
     if not path.exists():
         result["reason"] = f"caption file does not exist: {path}"
         return result
-
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         result["reason"] = f"caption file is not readable: {type(exc).__name__}: {exc}"
         return result
+    return validate_captions_text(text, audio_duration_s, tolerance_s, require_sync)
 
+
+def validate_captions_text(
+    text: str,
+    audio_duration_s: float | None,
+    tolerance_s: float = VTT_SYNC_TOLERANCE_S,
+    require_sync: bool = True,
+) -> dict[str, Any]:
+    """Validate immutable WebVTT text without reopening a mutable pathname."""
+    result = _caption_result(audio_duration_s, tolerance_s)
+    if not isinstance(text, str):
+        result["reason"] = "caption source must be text"
+        return result
     if not text.strip():
         result["reason"] = "caption file is empty"
         return result
@@ -296,28 +304,21 @@ def validate_captions(
     # The header may be followed by a note or settings on the same line.
     first = text.lstrip("\ufeff").splitlines()[0].strip()
     if not first.startswith("WEBVTT"):
-        result["reason"] = (
-            f"missing WebVTT header (first line is {first[:40]!r})"
-        )
+        result["reason"] = f"missing WebVTT header (first line is {first[:40]!r})"
         return result
 
     cues, parse_errors = parse_cues(text)
     result["cues"] = len(cues)
-
     if parse_errors:
         result["reason"] = f"malformed cue timestamp(s): {'; '.join(parse_errors[:3])}"
         return result
-
     if not cues:
         result["reason"] = "no caption cues found in file"
         return result
 
     for cue in cues:
         if cue["start_ms"] < 0:
-            result["reason"] = (
-                f"cue at line {cue['line']} starts before zero "
-                f"({cue['start_ms']}ms)"
-            )
+            result["reason"] = f"cue at line {cue['line']} starts before zero ({cue['start_ms']}ms)"
             return result
         if cue["end_ms"] <= cue["start_ms"]:
             result["reason"] = (
@@ -337,7 +338,6 @@ def validate_captions(
 
     last_end_s = cues[-1]["end_ms"] / 1000.0
     result["last_cue_end_s"] = round(last_end_s, 3)
-
     if audio_duration_s is None:
         if require_sync:
             result["reason"] = (
@@ -354,21 +354,26 @@ def validate_captions(
 
     try:
         duration = float(audio_duration_s)
+        tolerance = float(tolerance_s)
     except (TypeError, ValueError):
-        result["reason"] = f"audio duration is not a number: {audio_duration_s!r}"
+        result["reason"] = "audio duration and caption tolerance must be numbers"
+        return result
+    if not math.isfinite(duration) or duration <= 0:
+        result["reason"] = f"audio duration must be finite and positive: {duration!r}"
+        return result
+    if not math.isfinite(tolerance) or tolerance < 0:
+        result["reason"] = f"caption tolerance must be finite and non-negative: {tolerance!r}"
         return result
 
-    if duration <= 0:
-        result["reason"] = f"audio duration is not positive: {duration}"
-        return result
-
+    result["audio_duration_s"] = duration
+    result["tolerance_s"] = tolerance
     result["sync_checked"] = True
     overrun = last_end_s - duration
-    if overrun > tolerance_s:
+    if overrun > tolerance:
         result["reason"] = (
             f"captions run {overrun:.3f}s past the end of the audio "
             f"(last caption {last_end_s:.3f}s, audio {duration:.3f}s, "
-            f"tolerance {tolerance_s:.3f}s)"
+            f"tolerance {tolerance:.3f}s)"
         )
         return result
 
@@ -376,6 +381,18 @@ def validate_captions(
     result["reason"] = (
         f"{len(cues)} cue(s) valid and synchronized "
         f"(last caption {last_end_s:.3f}s, audio {duration:.3f}s, "
-        f"tolerance {tolerance_s:.3f}s)"
+        f"tolerance {tolerance:.3f}s)"
     )
     return result
+
+
+def _caption_result(audio_duration_s: float | None, tolerance_s: float) -> dict[str, Any]:
+    return {
+        "passed": False,
+        "reason": "",
+        "sync_checked": False,
+        "cues": 0,
+        "last_cue_end_s": None,
+        "audio_duration_s": audio_duration_s,
+        "tolerance_s": tolerance_s,
+    }

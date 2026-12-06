@@ -1,8 +1,8 @@
 """
 tts.py — Text-to-speech voiceover with word-level timestamps for captions.
 
-Primary: edge-tts (unofficial Microsoft neural TTS, many EN/HI voices, free, no key).
-Fallback: pyttsx3 (local, offline, MIT-safe) — install separately if edge-tts breaks.
+Primary: edge-tts. A provider failure is fatal: M3 does not substitute an
+unregistered voice or infer rights from a successful audio file.
 
 Edge-tts voices:
   English: en-IN-NeerjaNeural, en-IN-PrabhatNeural, en-US-JennyNeural, en-US-GuyNeural
@@ -83,9 +83,11 @@ def generate_voiceover(
         word_timings = asyncio.run(_edge_tts_generate(script, voice, audio_path, vtt_path))
         logger.info("tts: edge-tts done: %s (%d word timings)", audio_path, len(word_timings))
     except Exception as e:
-        logger.error("tts: edge-tts failed: %s — trying pyttsx3 fallback", e)
-        _pyttsx3_fallback(script, audio_path)
-        vtt_path = None  # pyttsx3 has no word timestamps
+        logger.error("tts: edge-tts failed; refusing an implicit voice fallback: %s", e)
+        raise RuntimeError(
+            "tts: edge-tts failed; no alternate voice will be substituted without "
+            "an explicit, rights-reviewed configuration"
+        ) from e
 
     # If VTT exists but word_timings was empty, fallback parse
     if not word_timings and vtt_path and Path(vtt_path).exists():
@@ -99,20 +101,10 @@ def generate_voiceover(
         "vtt_path": str(vtt_path) if vtt_path else None,
         "word_timings": word_timings,
         "duration_s": duration_s,
+        "provider": "edge-tts",
+        "voice_id": voice,
+        "rights_asset_type": "voice",
     }
-
-
-def _pyttsx3_fallback(script: str, out_path: Path) -> None:
-    """Local TTS fallback using pyttsx3 (no word timestamps)."""
-    try:
-        import pyttsx3  # type: ignore
-        engine = pyttsx3.init()
-        engine.save_to_file(script, str(out_path))
-        engine.runAndWait()
-        logger.info("tts: pyttsx3 fallback done: %s", out_path)
-    except Exception as e:
-        logger.error("tts: pyttsx3 fallback also failed: %s", e)
-        raise
 
 
 def _parse_vtt(vtt_path: Path) -> list[dict]:

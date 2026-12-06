@@ -114,6 +114,64 @@ def test_delivery_is_reported_as_disabled():
     assert notify.telegram_delivery_enabled() is False
 
 
+def test_inbound_polling_is_disabled_even_with_credentials(monkeypatch, caplog):
+    """A configured bot token must not re-enable getUpdates traffic."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token-not-real")
+    requested = []
+    monkeypatch.setattr(notify.requests, "get", lambda *a, **k: requested.append((a, k)))
+
+    with caplog.at_level("WARNING", logger="agent.modules.notify"):
+        updates = notify.poll_updates(offset=4, timeout=30)
+
+    assert updates == []
+    assert requested == []
+    assert "NOT requested" in caplog.text
+
+
+def test_callback_ack_is_disabled_even_with_credentials(attempts, monkeypatch):
+    """No callback route may send a request to Telegram."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token-not-real")
+
+    notify.answer_callback("callback-id", "received")
+
+    assert _telegram_calls(attempts) == []
+
+
+def test_run_commands_is_inert_and_does_not_poll_or_write(monkeypatch, caplog):
+    """The scheduled Telegram command handler cannot poll or mutate GitHub."""
+    from agent import main as agent_main
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token-not-real")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "12345")
+    monkeypatch.setenv("GH_PAT", "test-github-token-not-real")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("PAUSE_PUBLISHING", "false")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("disabled command handler attempted a side effect")
+
+    monkeypatch.setattr(notify, "poll_updates", unexpected)
+    monkeypatch.setattr(notify.requests, "get", unexpected)
+    monkeypatch.setattr(notify.requests, "post", unexpected)
+
+    with caplog.at_level("WARNING", logger="main"):
+        agent_main.run_commands()
+
+    assert "no network request" in caplog.text
+    assert "no repository-variable change was attempted" in caplog.text
+
+
+def test_command_workflow_has_no_schedule_or_secrets():
+    """Retiring code is not enough: the workflow must stop injecting credentials."""
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "commands.yml").read_text()
+    assert "schedule:" not in workflow
+    assert "secrets." not in workflow
+    assert "GH_PAT" not in workflow
+    assert "workflow_dispatch:" in workflow
+
+
 def test_no_configuration_variable_can_re_enable_delivery(attempts, monkeypatch, video):
     """
     The refusal is unconditional in code. Every variable that used to gate

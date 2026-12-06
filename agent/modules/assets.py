@@ -5,7 +5,7 @@ License log: every asset is recorded in the DB assets table.
 """
 import logging
 import os
-import random
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -41,79 +41,34 @@ def fetch_stock_clips(
     output_dir.mkdir(parents=True, exist_ok=True)
     assets = []
 
-    for kw in keywords[:8]:  # cap at 8 scenes
-        clip = (
-            _fetch_pexels_video(kw, output_dir, video_id)
-            or _fetch_pixabay_video(kw, output_dir, video_id)
-            or _fetch_pollinations_motion_clip(kw, output_dir, video_id)
-            or _generate_procedural_clip(kw, output_dir, video_id)
+    for scene_index, kw in enumerate(keywords[:8]):  # cap at 8 scenes
+        clip = _fetch_pexels_video(kw, output_dir, video_id) or _fetch_pixabay_video(
+            kw, output_dir, video_id
         )
         if clip:
+            clip["scene_index"] = scene_index
             assets.append(clip)
             _log_asset(video_id, clip)
         else:
-            logger.warning("assets: no clip found for keyword '%s'", kw)
+            # No remote-AI or random-color substitute. The caller must choose
+            # the explicit scene-card profile or fail for an incomplete stock map.
+            logger.warning("assets: no stock clip found for scene %d keyword '%s'", scene_index, kw)
 
     return assets
 
 
-def _fetch_pollinations_motion_clip(keyword: str, output_dir: Path, video_id: int) -> Optional[dict]:
-    """Generate an AI scene image via Pollinations.ai (no key needed) and convert to a 3s 1080x1920 motion MP4."""
-    try:
-        import subprocess
-        import urllib.parse
-        clean_kw = keyword.strip()
-        safe_name = "".join(c if c.isalnum() else "_" for c in clean_kw[:15]).strip("_") or "scene"
-        encoded = urllib.parse.quote(f"cinematic vertical photography, {clean_kw}, high quality, 9:16 portrait")
-        img_url = f"https://image.pollinations.ai/prompt/{encoded}?width=1080&height=1920&nologo=true"
-        img_path = output_dir / f"scene_{video_id}_{safe_name}.jpg"
-        clip_path = output_dir / f"motion_{video_id}_{safe_name}.mp4"
-
-        _download(img_url, img_path)
-        if not img_path.exists() or img_path.stat().st_size < 1000:
-            return None
-
-        cmd = [
-            "ffmpeg", "-y", "-loop", "1", "-i", str(img_path),
-            "-vf", "zoompan=z='min(zoom+0.0015,1.15)':d=90:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920",
-            "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            str(clip_path)
-        ]
-        subprocess.run(cmd, capture_output=True, timeout=30)
-        if clip_path.exists():
-            return {
-                "asset_type": "generated_image_motion",
-                "source_url": img_url,
-                "license": "CC0 / Free Public Domain (Pollinations.ai)",
-                "local_path": str(clip_path),
-                "keyword": keyword,
-            }
-    except Exception as e:
-        logger.warning("assets: Pollinations motion clip failed for '%s': %s", keyword, e)
-    return None
+def _safe_filename_component(value: object, fallback: str = "scene", limit: int = 32) -> str:
+    """Turn provider/model-controlled labels into a path-safe filename part."""
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", str(value)).strip("_-")
+    return (text[:limit].strip("_-") or fallback)
 
 
-def _generate_procedural_clip(keyword: str, output_dir: Path, video_id: int) -> dict:
-    """Fallback solid/gradient background clip via ffmpeg."""
-    import subprocess
-    safe_name = "".join(c if c.isalnum() else "_" for c in keyword[:15]).strip("_") or "scene"
-    clip_path = output_dir / f"proc_{video_id}_{safe_name}.mp4"
-    colors = ["#1e1e2e", "#0f172a", "#18181b", "#1a1a2e", "#16213e"]
-    color = random.choice(colors)
-    cmd = [
-        "ffmpeg", "-y", "-f", "lavfi",
-        "-i", f"color=c={color}:s=1080x1920:d=3",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-        str(clip_path)
-    ]
-    subprocess.run(cmd, capture_output=True, timeout=15)
-    return {
-        "asset_type": "procedural_background",
-        "source_url": "local:ffmpeg_color",
-        "license": "Procedural Generated",
-        "local_path": str(clip_path),
-        "keyword": keyword,
-    }
+def _asset_filename(provider: str, item_id: object, keyword: str) -> str:
+    """Stable filename with no path separators or traversal components."""
+    provider_part = _safe_filename_component(provider, "provider", 16)
+    item_part = _safe_filename_component(item_id, "unknown", 40)
+    keyword_part = _safe_filename_component(keyword, "scene", 24)
+    return f"{provider_part}_{item_part}_{keyword_part}.mp4"
 
 
 def _fetch_pexels_video(keyword: str, output_dir: Path, video_id: int) -> Optional[dict]:
@@ -131,7 +86,7 @@ def _fetch_pexels_video(keyword: str, output_dir: Path, video_id: int) -> Option
         videos = resp.json().get("videos", [])
         if not videos:
             return None
-        video = random.choice(videos[:5])
+        video = sorted(videos[:5], key=lambda item: str(item.get("id", "")))[0]
         # Pick the smallest file that is at least 540p portrait
         files = sorted(video.get("video_files", []), key=lambda f: f.get("width", 0))
         file_info = next(
@@ -141,12 +96,13 @@ def _fetch_pexels_video(keyword: str, output_dir: Path, video_id: int) -> Option
         if not file_info:
             return None
         url = file_info["link"]
-        fname = output_dir / f"pexels_{video['id']}_{keyword[:20].replace(' ', '_')}.mp4"
+        fname = Path(output_dir) / _asset_filename("pexels", video.get("id"), keyword)
         _download(url, fname)
         return {
             "asset_type": "clip",
             "source_url": f"https://www.pexels.com/video/{video['id']}/",
-            "license": "Pexels License (free for commercial use, no attribution required)",
+            "license": "provider declaration only; rights evidence required",
+            "provenance": {"provider": "Pexels", "item_id": str(video["id"])},
             "local_path": str(fname),
             "keyword": keyword,
         }
@@ -175,19 +131,20 @@ def _fetch_pixabay_video(keyword: str, output_dir: Path, video_id: int) -> Optio
         hits = resp.json().get("hits", [])
         if not hits:
             return None
-        hit = random.choice(hits[:5])
+        hit = sorted(hits[:5], key=lambda item: str(item.get("id", "")))[0]
         # Prefer 'medium' or 'small' size for speed
         videos = hit.get("videos", {})
         file_info = videos.get("medium") or videos.get("small") or videos.get("large")
         if not file_info:
             return None
         url = file_info["url"]
-        fname = output_dir / f"pixabay_{hit['id']}_{keyword[:20].replace(' ', '_')}.mp4"
+        fname = Path(output_dir) / _asset_filename("pixabay", hit.get("id"), keyword)
         _download(url, fname)
         return {
             "asset_type": "clip",
             "source_url": f"https://pixabay.com/videos/id-{hit['id']}/",
-            "license": "Pixabay Content License (free for commercial use, no attribution required)",
+            "license": "provider declaration only; rights evidence required",
+            "provenance": {"provider": "Pixabay", "item_id": str(hit["id"])},
             "local_path": str(fname),
             "keyword": keyword,
         }
@@ -335,18 +292,19 @@ def _log_asset(video_id: int, asset: dict) -> None:
 
 def pick_music(output_dir: Path | None = None) -> Optional[dict]:
     """
-    Return a random CC0 music track from the local assets/music/ pool.
-    Music must be downloaded manually — no API available for YouTube Audio Library.
+    Return the first track in stable filename order from the optional local pool.
+    The file is only a candidate: render requires a separate hash-bound rights
+    record. No CC0/royalty-free status is inferred from its location or name.
     """
     music_dir = Path(__file__).parent.parent.parent / "assets" / "music"
     tracks = list(music_dir.glob("*.mp3")) + list(music_dir.glob("*.wav"))
     if not tracks:
-        logger.warning("assets: no music tracks in assets/music/ — add CC0 tracks manually")
+        logger.warning("assets: no music tracks in assets/music/; any added track also needs hash-bound rights evidence")
         return None
-    track = random.choice(tracks)
+    track = sorted(tracks, key=lambda item: item.name.casefold())[0]
     return {
-        "asset_type": "music",
+        "asset_type": "audio",
         "local_path": str(track),
-        "license": "CC0 / royalty-free (verify per file in assets/music/LICENSE.md)",
+        "license": "local declaration only; rights evidence required",
         "source_url": "",
     }

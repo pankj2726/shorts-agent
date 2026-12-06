@@ -1,0 +1,10 @@
+........................................................................ [ 18%]
+...............s........................................................ [ 36%]
+........................................................................ [ 55%]
+........................................................................ [ 73%]
+......................................................s..s.............. [ 91%]
+................................                                         [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_db.py:189: needs a live PostgreSQL server; not configured in this sandbox. M3 validates the additive DDL statically and migrates SQLite locally; no managed database was contacted.
+SKIPPED [2] tests/test_router_matrix.py:119: task imposes no modality constraint
+389 passed, 3 skipped in 26.01s

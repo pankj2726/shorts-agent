@@ -19,11 +19,15 @@ would build a client, so a refusal is proven by the stub never being reached.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from pathlib import Path
 
 import pytest
 
-from agent.modules import approvals, db, publish
+from agent.modules import approvals, db, publish, rights
+from agent.modules.qa import QA_REPORT_VERSION
 
 IDENTITY = "operator@example.com"
 TOKEN = "test-approval-token-not-a-real-secret"
@@ -35,15 +39,86 @@ OTHER_IDENTITY = "intruder@example.com"
 
 @pytest.fixture
 def state(tmp_path, monkeypatch):
-    """An isolated SQLite state store, and a rendered file to approve."""
+    """Isolated SQLite state, a rendered-file hash, and verified test rights."""
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "state" / "db.sqlite")
+    rights_root = tmp_path / "rights"
+    monkeypatch.setattr(rights, "ASSET_RIGHTS_ROOT", rights_root)
     video_file = tmp_path / "clip.mp4"
     video_file.write_bytes(b"pretend this is an mp4")
 
+    def add_rights_asset(name: str, asset_type: str, data: bytes):
+        asset = tmp_path / name
+        asset.write_bytes(data)
+        evidence = rights_root / "evidence" / f"{name}.txt"
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        evidence.write_text("Test-only rights evidence; no external media.", encoding="utf-8")
+        asset_sha = hashlib.sha256(asset.read_bytes()).hexdigest()
+        record = {
+            "schema_version": 1,
+            "subject": {"sha256": asset_sha, "asset_type": asset_type, "filename": name},
+            "provenance": {"kind": "first_party", "reference": "file://test", "item_id": name, "creator": "M3 test"},
+            "license": {
+                "id": "test-only-permission", "uri": "file://test/license",
+                "evidence_path": f"evidence/{name}.txt",
+                "evidence_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            },
+            "permissions": {
+                "actions": ["render", "platform_upload", "public_distribution"],
+                "usage": "both", "attribution_required": False, "attribution_text": None,
+            },
+            "restrictions": ["test fixture only"],
+            "verification": {
+                "status": "verified", "verified_by": "M3 test", "verified_at": "2026-12-06T12:00:00+05:30",
+                "method": "test-only fixture",
+            },
+        }
+        records = rights_root / "records"
+        records.mkdir(parents=True, exist_ok=True)
+        (records / f"{asset_sha}.json").write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+        return asset
+
+    voice_asset = add_rights_asset("voice.mp3", "voice", b"synthetic approval-test voice")
+    font_asset = add_rights_asset("font.ttf", "font", b"approval-test font bytes")
+    snapshot = rights.check_assets(
+        [{"path": voice_asset, "asset_type": "voice"}, {"path": font_asset, "asset_type": "font"}],
+        action="render",
+    )
+    output_hash = approvals.file_hash(str(video_file))
+    input_sha_by_type = {item["asset_type"]: item["subject_sha256"] for item in snapshot}
+    caption_sha256 = hashlib.sha256(b"test WebVTT snapshot").hexdigest()
+    qa_report = {
+        "report_version": QA_REPORT_VERSION,
+        "passed": True,
+        "reason": None,
+        "output_sha256": output_hash,
+        "probe": {
+            "video_codec": "h264", "audio_codec": "aac", "width": 1080, "height": 1920,
+            "avg_frame_rate": "30/1", "audio_stream_count": 1,
+        },
+        "captions": {
+            "source_sha256": caption_sha256,
+            "sync_checked_against_encoded_audio": True,
+            "visible_pixels": {"samples": [{"visible": True}]},
+        },
+        "scene_contract": {"contract_version": "shorts-render-v1", "scene_count": 0, "sha256": "test-scene-plan-hash"},
+        "render_inputs": {
+            "audio_sha256": input_sha_by_type["voice"],
+            "font_sha256": input_sha_by_type["font"],
+            "scene_assets": [], "music_sha256": None,
+            "captions_sha256": caption_sha256,
+        },
+        "rights": {
+            "passed": True,
+            "snapshot": snapshot,
+            "snapshot_sha256": rights.canonical_json_sha256(snapshot),
+        },
+    }
+
     conn = db.get_conn()
     conn.execute(
-        "INSERT INTO videos (id, title, render_path) VALUES (?, ?, ?)",
-        (1, "A short about something", str(video_file)),
+        "INSERT INTO videos (id, title, render_path, render_qa_ok, render_qa_json, "
+        "render_output_sha256, render_contract_version) VALUES (?, ?, ?, 1, ?, ?, ?)",
+        (1, "A short about something", str(video_file), json.dumps(qa_report), output_hash, "shorts-render-v1"),
     )
     conn.commit()
     conn.close()
@@ -83,10 +158,17 @@ def no_upload(monkeypatch):
     monkeypatch.setattr(publish, "_get_youtube_service", boom)
     # Belt and braces: the same guarantee if a future refactor moves the client
     # construction, by failing at the import site the upload actually uses.
-    monkeypatch.setitem(
-        __import__("sys").modules, "googleapiclient.http",
-        type("_NoMedia", (), {"MediaFileUpload": staticmethod(boom)}),
-    )
+    import sys
+    from types import ModuleType
+
+    fake_http = ModuleType("googleapiclient.http")
+    fake_http.MediaFileUpload = boom
+    fake_http.MediaIoBaseUpload = boom
+    fake_googleapiclient = ModuleType("googleapiclient")
+    fake_googleapiclient.__path__ = []
+    fake_googleapiclient.http = fake_http
+    monkeypatch.setitem(sys.modules, "googleapiclient", fake_googleapiclient)
+    monkeypatch.setitem(sys.modules, "googleapiclient.http", fake_http)
     return boom
 
 
@@ -98,11 +180,17 @@ def uploadable(monkeypatch):
     Only used by the happy path, to prove the gate is passable. The refusal
     tests use no_upload instead and never get this far.
     """
-    monkeypatch.setitem(
-        __import__("sys").modules, "googleapiclient.http",
-        type("_Media", (), {"MediaFileUpload": staticmethod(
-            lambda *a, **k: object())}),
-    )
+    import sys
+    from types import ModuleType
+
+    fake_http = ModuleType("googleapiclient.http")
+    fake_http.MediaFileUpload = lambda *a, **k: object()
+    fake_http.MediaIoBaseUpload = lambda *a, **k: object()
+    fake_googleapiclient = ModuleType("googleapiclient")
+    fake_googleapiclient.__path__ = []
+    fake_googleapiclient.http = fake_http
+    monkeypatch.setitem(sys.modules, "googleapiclient", fake_googleapiclient)
+    monkeypatch.setitem(sys.modules, "googleapiclient.http", fake_http)
 
 
 @pytest.fixture
@@ -523,20 +611,22 @@ def test_refused_publish_is_not_recorded_as_done(monkeypatch, tmp_path):
     This drives the real run_pipeline() end to end with every stage stubbed to
     succeed, so it exercises the shipped code path rather than a copy of it.
     """
+    import sys
+    from types import ModuleType
+
     from agent import main as agent_main
-    from agent.modules import (
-        assets,
-        db,
-        notify,
-        qa,
-        render,
-        research,
-        strategy,
-        tts,
-    )
-    from agent.modules import (
-        script as script_mod,
-    )
+    from agent.modules import assets, db, notify, qa, render, tts
+
+    # Keep this pipeline test offline and independent of optional provider SDKs.
+    research = ModuleType("agent.modules.research")
+    strategy = ModuleType("agent.modules.strategy")
+    script_mod = ModuleType("agent.modules.script")
+    research.run_research = None
+    strategy.run_strategy = None
+    script_mod.run_script = None
+    monkeypatch.setitem(sys.modules, "agent.modules.research", research)
+    monkeypatch.setitem(sys.modules, "agent.modules.strategy", strategy)
+    monkeypatch.setitem(sys.modules, "agent.modules.script", script_mod)
 
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "db.sqlite")
     recorded: list[tuple[str, tuple]] = []
@@ -570,10 +660,16 @@ def test_refused_publish_is_not_recorded_as_done(monkeypatch, tmp_path):
                                          "duration": 30.0})
     monkeypatch.setattr(assets, "fetch_stock_clips", lambda *a, **k: [])
     monkeypatch.setattr(assets, "pick_music", lambda *a, **k: None)
+    rendered_file = tmp_path / "clip.mp4"
+    rendered_file.write_bytes(b"test render bytes")
     monkeypatch.setattr(render, "render_short",
-                        lambda *a, **k: {"video_path": str(tmp_path / "clip.mp4"),
+                        lambda *a, **k: {"video_path": str(rendered_file),
+                                         "render_contract_version": "shorts-render-v1",
                                          "duration": 30.0})
-    monkeypatch.setattr(qa, "check_render", lambda _r: {"passed": True, "reason": ""})
+    monkeypatch.setattr(qa, "check_render", lambda info: {
+        "passed": True, "reason": None,
+        "output_sha256": approvals.file_hash(info["video_path"]),
+    })
 
     # The refusal under test: publishing is attempted and denied.
     refused: dict = {}
@@ -696,3 +792,82 @@ def test_missing_approvals_table_fails_closed(monkeypatch, tmp_path):
     allowed, reason = approvals.verify(1, "anyhash")
     assert allowed is False, "a missing approvals table allowed publication"
     assert "refusing" in reason
+
+
+def test_upload_streams_the_same_hashed_snapshot_after_source_path_changes(
+    state, configured, monkeypatch
+):
+    """A path replacement after verification cannot change uploaded bytes."""
+    import sys
+    from types import ModuleType
+
+    original_bytes = state.read_bytes()
+    approved_hash = _approve(state_file=state)
+    verified_hashes = []
+    real_verify = approvals.verify
+
+    def capture_verification(video_id, content_hash=""):
+        verified_hashes.append(content_hash)
+        return real_verify(video_id, content_hash)
+
+    monkeypatch.setattr(approvals, "verify", capture_verification)
+    monkeypatch.setenv("PAUSE_PUBLISHING", "false")
+    monkeypatch.setattr(publish.quota, "check", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(publish.quota, "consume", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(publish, "notify", lambda *_args, **_kwargs: None)
+
+    uploaded_payloads = []
+
+    class _FakeMedia:
+        def __init__(self, stream):
+            self.stream = stream
+
+    fake_http = ModuleType("googleapiclient.http")
+    fake_http.MediaIoBaseUpload = lambda stream, **_kwargs: _FakeMedia(stream)
+    # Keep the regression meaningful if the implementation regresses to reopening
+    # the path through MediaFileUpload after the approval check.
+    fake_http.MediaFileUpload = lambda path, **_kwargs: _FakeMedia(BytesIO(Path(path).read_bytes()))
+    fake_googleapiclient = ModuleType("googleapiclient")
+    fake_googleapiclient.__path__ = []
+    fake_googleapiclient.http = fake_http
+    monkeypatch.setitem(sys.modules, "googleapiclient", fake_googleapiclient)
+    monkeypatch.setitem(sys.modules, "googleapiclient.http", fake_http)
+
+    class _Request:
+        def __init__(self, media):
+            self.media = media
+
+        def next_chunk(self):
+            self.media.stream.seek(0)
+            uploaded_payloads.append(self.media.stream.read())
+            self.media.stream.close()
+            return None, {"id": "yt-snapshot-test"}
+
+    class _Videos:
+        def insert(self, *, media_body, **_kwargs):
+            return _Request(media_body)
+
+    class _Service:
+        def videos(self):
+            return _Videos()
+
+    def replace_source_after_gate():
+        # This runs after approvals.verify(), in the gap where the former code
+        # reopened video_path for MediaFileUpload.
+        state.write_bytes(b"replacement bytes after approval verification")
+        return _Service()
+
+    monkeypatch.setattr(publish, "_get_youtube_service", replace_source_after_gate)
+
+    result = publish.upload_short(
+        video_id=1,
+        video_path=str(state),
+        title="test",
+        description="test",
+        tags=[],
+    )
+
+    assert result == "yt-snapshot-test"
+    assert verified_hashes == [approved_hash]
+    assert uploaded_payloads == [original_bytes]
+    assert state.read_bytes() != original_bytes
