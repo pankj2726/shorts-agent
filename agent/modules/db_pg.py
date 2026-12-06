@@ -235,6 +235,9 @@ CREATE TABLE IF NOT EXISTS shorts.videos (
     script_qa_ok         INTEGER DEFAULT 0,
     render_path          TEXT,
     render_qa_ok         INTEGER DEFAULT 0,
+    render_qa_json       TEXT,
+    render_output_sha256 TEXT,
+    render_contract_version TEXT,
     yt_video_id          TEXT,
     yt_status            TEXT,
     publish_at           TEXT,
@@ -243,6 +246,9 @@ CREATE TABLE IF NOT EXISTS shorts.videos (
     created_at           TIMESTAMPTZ DEFAULT now(),
     published_at         TIMESTAMPTZ
 );
+ALTER TABLE shorts.videos ADD COLUMN IF NOT EXISTS render_qa_json TEXT;
+ALTER TABLE shorts.videos ADD COLUMN IF NOT EXISTS render_output_sha256 TEXT;
+ALTER TABLE shorts.videos ADD COLUMN IF NOT EXISTS render_contract_version TEXT;
 
 CREATE TABLE IF NOT EXISTS shorts.assets (
     id          BIGSERIAL PRIMARY KEY,
@@ -300,11 +306,13 @@ CREATE TABLE IF NOT EXISTS shorts.approvals (
     approved_by  TEXT,   -- identity from SHORTS_APPROVER_ALLOWLIST
     channel      TEXT,   -- how the decision arrived (cli now, web/android in P4)
     content_hash TEXT,   -- sha256 of the approved render; binds the grant to bytes
+    rights_snapshot_sha256 TEXT, -- exact rights manifest reviewed with this render
     granted_at   TIMESTAMPTZ,
     expires_at   TIMESTAMPTZ,
     revoked_at   TIMESTAMPTZ,
     created_at   TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE shorts.approvals ADD COLUMN IF NOT EXISTS rights_snapshot_sha256 TEXT;
 
 CREATE INDEX IF NOT EXISTS videos_yt_id_idx     ON shorts.videos (yt_video_id);
 CREATE INDEX IF NOT EXISTS videos_published_idx ON shorts.videos (published_at);

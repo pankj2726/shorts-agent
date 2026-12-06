@@ -31,6 +31,8 @@ env/
 
 # Rendered and temporary media outputs
 *.mp4
+# Retain only the deterministic M3 synthetic render used as committed QA evidence.
+!docs/milestone-3/evidence/m3-synthetic-scene-card-test.mp4
 *.mp3
 *.wav
 *.aac

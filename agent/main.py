@@ -8,6 +8,7 @@ Usage (from GitHub Actions):
   python -m agent.main commands   # Telegram command handler
   python -m agent.main smoke      # smoke test (Phase 1 exit criterion)
 """
+import json
 import logging
 import os
 import sys
@@ -168,22 +169,41 @@ def run_pipeline() -> None:
             raise RuntimeError("Script generation failed both attempts")
 
         video_id = script["video_id"]
+        # A rerun must not inherit a prior QA pass for a different render.
+        conn = db.get_conn()
+        conn.execute(
+            "UPDATE videos SET render_qa_ok=0, render_qa_json=NULL, "
+            "render_output_sha256=NULL, render_contract_version=NULL WHERE id=?",
+            (video_id,),
+        )
+        conn.commit()
+        conn.close()
         work_dir = Path(tempfile.mkdtemp(prefix=f"short_{video_id}_"))
 
         # 4. TTS voiceover
         lang = env_str("LANGUAGE", "en")
         tts = generate_voiceover(script["script"], work_dir, language=lang, video_id=video_id)
 
-        # 5. Stock assets
-        keywords = [s["search_keyword"] for s in script.get("scene_list", [])]
-        if not keywords:
-            keywords = [idea.get("idea", "productivity")]
-        clips = fetch_stock_clips(keywords, work_dir, video_id)
+        # 5. Scene media. The default is an explicit deterministic scene-card
+        # profile with no provider calls. Stock acquisition is opt-in and every
+        # selected clip must later pass file-hash-bound rights checks.
+        render_mode = env_str("SHORTS_RENDER_MODE", "cards").strip().lower()
+        if render_mode == "cards":
+            clips = []
+        elif render_mode == "stock":
+            scene_list = script.get("scene_list", [])
+            keywords = [scene.get("search_keyword", "") for scene in scene_list]
+            clips = fetch_stock_clips(keywords, work_dir, video_id)
+        else:
+            raise RuntimeError(
+                "SHORTS_RENDER_MODE must be 'cards' or 'stock'; refusing an implicit renderer fallback"
+            )
         music = pick_music()
 
         # 6. Render + QA gate #2
         for attempt in range(1, 3):
-            render_info = render_short(video_id, script, tts, clips, music, work_dir)
+            render_input = {**script, "render_mode": render_mode}
+            render_info = render_short(video_id, render_input, tts, clips, music, work_dir)
             qa_result = check_render(render_info)
             if qa_result["passed"]:
                 break
@@ -193,11 +213,23 @@ def run_pipeline() -> None:
                 if attempt == 2:
                     raise RuntimeError(f"Render QA gate #2 failed twice: {qa_result['reason']}")
 
-        # Update DB
+        # Persist a content-bound technical-QA attestation only after the
+        # independently probed MP4 and rights checks pass.
+        from agent.modules import approvals
+        output_hash = approvals.file_hash(render_info["video_path"])
+        if not output_hash or output_hash != qa_result.get("output_sha256"):
+            raise RuntimeError("render output changed between QA and attestation; refusing approval/publish")
         conn = db.get_conn()
         conn.execute(
-            "UPDATE videos SET render_path=?, render_qa_ok=1 WHERE id=?",
-            (render_info["video_path"], video_id),
+            "UPDATE videos SET render_path=?, render_qa_ok=1, render_qa_json=?, "
+            "render_output_sha256=?, render_contract_version=? WHERE id=?",
+            (
+                render_info["video_path"],
+                json.dumps(qa_result, ensure_ascii=False, sort_keys=True),
+                output_hash,
+                render_info.get("render_contract_version"),
+                video_id,
+            ),
         )
         conn.commit()
         conn.close()
@@ -374,64 +406,11 @@ def run_analytics() -> None:
 
 
 def run_commands() -> None:
-    """Handle /status /pause /resume from Telegram."""
-    from agent.modules.notify import poll_updates, notify, answer_callback
-
-    allowed_chat = os.environ.get("TELEGRAM_CHAT_ID", "")
-    updates = poll_updates(offset=0, timeout=0)  # non-blocking
-
-    for upd in updates:
-        msg = upd.get("message", {})
-        chat_id = str(msg.get("chat", {}).get("id", ""))
-        if chat_id != allowed_chat:
-            continue
-        text = msg.get("text", "").strip().lower()
-
-        if text == "/status":
-            from agent.modules import quota as q
-            from agent.modules.db import get_conn
-            qs = q.daily_summary()
-            conn = get_conn()
-            last_run = conn.execute(
-                "SELECT run_type, status, started_at FROM runs ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-            conn.close()
-            status_text = (
-                f"🟢 Status\n"
-                f"Quota: {qs['used']}u used / {qs['remaining']}u left\n"
-                f"Last run: {dict(last_run) if last_run else 'none'}\n"
-                f"PAUSE_PUBLISHING: {str(env_bool('PAUSE_PUBLISHING', False)).lower()}"
-            )
-            notify("STATUS", status_text, level="info")
-
-        elif text == "/pause":
-            _set_repo_variable("PAUSE_PUBLISHING", "true")
-            notify("AUTO_PAUSE", "⏸ Publishing paused by operator command", level="warn")
-
-        elif text == "/resume":
-            _set_repo_variable("PAUSE_PUBLISHING", "false")
-            notify("RESUMED", "▶️ Publishing resumed by operator command", level="success")
-
-
-def _set_repo_variable(name: str, value: str) -> None:
-    """Update a GitHub Actions repository variable via the API."""
-    gh_pat = os.environ.get("GH_PAT", "")
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    if not gh_pat or not repo:
-        logger.warning("commands: GH_PAT or GITHUB_REPOSITORY not set, cannot update %s", name)
-        return
-    import requests
-    resp = requests.patch(
-        f"https://api.github.com/repos/{repo}/actions/variables/{name}",
-        headers={
-            "Authorization": f"Bearer {gh_pat}",
-            "Accept": "application/vnd.github+json",
-        },
-        json={"name": name, "value": value},
-        timeout=10,
+    """Fail closed: the Telegram command integration is disabled by policy."""
+    logger.warning(
+        "commands: Telegram polling and remote control are disabled; "
+        "no network request was made and no repository-variable change was attempted"
     )
-    if resp.status_code not in (204, 200):
-        logger.error("commands: failed to set %s=%s: %s", name, value, resp.text[:200])
 
 
 def run_smoke() -> None:

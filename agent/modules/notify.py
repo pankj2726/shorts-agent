@@ -243,39 +243,16 @@ def _send_text(base_url: str, chat_id: str, text: str, reply_markup: dict | None
 
 
 def poll_updates(offset: int = 0, timeout: int = 30) -> list[dict]:
-    """
-    Long-poll Telegram getUpdates. Returns a list of update dicts.
-    Used by the approval flow and command handler.
-    """
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    if not token:
-        return []
-    try:
-        resp = requests.get(
-            f"https://api.telegram.org/bot{token}/getUpdates",
-            params={"offset": offset, "timeout": timeout},
-            timeout=timeout + 5,
-        )
-        resp.raise_for_status()
-        return resp.json().get("result", [])
-    except Exception as exc:
-        logger.error("notify: poll_updates failed: %s", exc)
-        return []
+    """Return no updates; inbound Telegram polling is disabled by project policy."""
+    # Keep the provider-neutral function for older callers, but never let a
+    # credential or caller revive a channel that has been shut down.
+    logger.warning("notify: %s; getUpdates was NOT requested", TELEGRAM_SHUTDOWN_REASON)
+    return []
 
 
 def answer_callback(callback_query_id: str, text: str = "") -> None:
-    """Acknowledge an inline-keyboard button tap."""
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    if not token:
-        return
-    try:
-        requests.post(
-            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-            json={"callback_query_id": callback_query_id, "text": text[:200]},
-            timeout=10,
-        )
-    except Exception as exc:
-        logger.error("notify: answerCallbackQuery failed: %s", exc)
+    """Refuse callback acknowledgements because Telegram is disabled."""
+    logger.warning("notify: %s; callback was NOT acknowledged", TELEGRAM_SHUTDOWN_REASON)
 
 
 # ─── Generic webhook ─────────────────────────────────────────────────────────

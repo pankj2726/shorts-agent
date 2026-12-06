@@ -11,14 +11,14 @@ Hard limits (verified against YouTube API rules + spam policy, Oct 2026):
   - Never claim to be human
   - Max 25 replies per run, 50 per day
   - 20s between replies
-  - Draft-only for first 2 weeks
+  - All generated replies and moderation decisions are draft-only by default
+  - Public replies/moderation require a separately authorized workflow
   - Never comment on other channels
 """
 import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
 
 from agent.modules import db, llm, quota
 from agent.modules.config import env_int
@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 MAX_PER_RUN = 25
 MAX_PER_DAY = env_int("MAX_REPLIES_PER_DAY", 50)
 REPLY_DELAY_S = 20
-DRAFT_DAYS = 14  # draft-only for first N days
+# Public replies and moderation require a separately authorized, audited path.
+# This code-level default has no environment-variable override.
+PUBLIC_COMMENT_ACTIONS_ENABLED = False
 
 _URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
 
@@ -89,15 +91,8 @@ def _already_replied(comment_id: str) -> bool:
 
 
 def _in_draft_mode() -> bool:
-    """Draft-only for first DRAFT_DAYS days after any video was published."""
-    conn = db.get_conn()
-    row = conn.execute("SELECT MIN(published_at) FROM videos WHERE published_at IS NOT NULL").fetchone()
-    conn.close()
-    if not row or not row[0]:
-        return True  # no videos yet
-    first = datetime.fromisoformat(row[0].replace("Z", "+00:00"))
-    age_days = (datetime.now(timezone.utc) - first).days
-    return age_days < DRAFT_DAYS
+    """Always draft-only until a separately authorized comment workflow exists."""
+    return True
 
 
 def run_engage() -> dict:
@@ -209,11 +204,12 @@ Classify this comment and generate an appropriate reply. Output strict JSON only
     category = result.get("category", "other")
     reply_text = result.get("reply")
 
-    _save_comment(comment, category)
-
     if action in ("hold", "reject"):
+        # Preserve the classifier decision for operator review; never let model
+        # output perform public moderation while comment actions are disabled.
+        _save_comment(comment, category, flagged=True)
         _moderate(svc, cid, action)
-        return "skipped"
+        return "flagged"
 
     if action == "flag_human":
         notify(
@@ -224,16 +220,17 @@ Classify this comment and generate an appropriate reply. Output strict JSON only
         _save_comment(comment, category, flagged=True)
         return "flagged"
 
+    _save_comment(comment, category)
+
     if action == "reply" and reply_text:
         # Safety checks on reply
         if _URL_RE.search(reply_text):
             logger.warning("comments: LLM reply contained a URL — skipping")
             return "skipped"
-        if not quota.check("comments.insert"):
-            return "skipped"
 
-        if draft_mode:
-            # Save draft only
+        if draft_mode or not PUBLIC_COMMENT_ACTIONS_ENABLED:
+            # Public interaction is disabled regardless of channel age or a
+            # caller-supplied draft_mode. Store the reply locally only.
             conn = db.get_conn()
             conn.execute(
                 "UPDATE comments SET reply_text=? WHERE comment_id=?",
@@ -242,9 +239,13 @@ Classify this comment and generate an appropriate reply. Output strict JSON only
             conn.commit()
             conn.close()
             logger.info("comments: DRAFT reply for %s: %s", cid, reply_text[:80])
-            return "skipped"  # don't count as replied in draft mode
+            return "skipped"  # drafts are not counted as public replies
 
-        # Post reply
+        if not quota.check("comments.insert"):
+            return "skipped"
+
+        # This branch is unreachable under the default policy. Enabling public
+        # writes requires a source change plus separate owner authorization.
         try:
             svc.comments().insert(
                 part="snippet",
@@ -285,6 +286,12 @@ def _save_comment(comment: dict, category: str, replied: bool = False, flagged: 
 
 
 def _moderate(svc, comment_id: str, action: str) -> None:
+    if not PUBLIC_COMMENT_ACTIONS_ENABLED:
+        logger.info(
+            "comments: moderation %s for %s retained locally; no YouTube change",
+            action, comment_id,
+        )
+        return
     if not quota.check("comments.setModerationStatus"):
         return
     status = "heldForReview" if action == "hold" else "rejected"

@@ -320,6 +320,19 @@ def test_non_numeric_audio_duration_fails(tmp_path):
     assert r["passed"] is False
 
 
+def test_non_finite_audio_duration_and_tolerance_fail_closed():
+    assert captions.validate_captions_text(VTT, float("nan"))["passed"] is False
+    assert captions.validate_captions_text(VTT, float("inf"))["passed"] is False
+    assert captions.validate_captions_text(VTT, 5.0, tolerance_s=float("nan"))["passed"] is False
+
+
+def test_text_snapshot_validator_matches_file_validator(tmp_path):
+    vtt = _vtt(tmp_path, VTT)
+    from_file = captions.validate_captions(vtt, 1.2)
+    from_text = captions.validate_captions_text(vtt.read_text(encoding="utf-8"), 1.2)
+    assert from_text == from_file
+
+
 def test_zero_or_negative_audio_duration_fails(tmp_path):
     assert captions.validate_captions(_vtt(tmp_path, VTT), 0)["passed"] is False
     assert captions.validate_captions(_vtt(tmp_path, VTT), -3.0)["passed"] is False
@@ -384,7 +397,7 @@ def test_valid_captions_reach_the_renderer(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(
         render, "_ffmpeg_burn_captions",
-        lambda v, p, o: calls.append((v, p, o)),
+        lambda v, p, o, **_kwargs: calls.append((v, p, o)),
     )
     video = tmp_path / "normalized.mp4"
     video.write_bytes(b"\x00" * 32)
@@ -396,20 +409,21 @@ def test_valid_captions_reach_the_renderer(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
-def test_no_captions_requested_preserves_existing_behaviour(tmp_path, monkeypatch):
+def test_no_captions_requested_fails_closed(tmp_path, monkeypatch):
     from agent.modules import render
 
     monkeypatch.setattr(
         render, "_ffmpeg_burn_captions",
-        lambda *a, **k: pytest.fail("must not burn captions when none requested"),
+        lambda *a, **k: pytest.fail("caption-less output must be blocked before ffmpeg"),
     )
     video = tmp_path / "normalized.mp4"
     video.write_bytes(b"\x00" * 32)
     out = tmp_path / "final.mp4"
 
-    render._burn_or_export(video, None, out, duration_s=1.2, video_id="v1")
+    with pytest.raises(RuntimeError, match="captions are required"):
+        render._burn_or_export(video, None, out, duration_s=1.2, video_id="v1")
 
-    assert out.exists()          # the copy-through path still works
+    assert not out.exists()
 
 
 def test_requested_but_missing_caption_file_is_an_error(tmp_path):
@@ -427,26 +441,22 @@ def test_requested_but_missing_caption_file_is_an_error(tmp_path):
     assert not out.exists()
 
 
-def test_unknown_audio_duration_does_not_fabricate_a_sync_check(tmp_path, monkeypatch):
-    """
-    ffprobe failure makes tts report 0.0, and render's padding fallback turns
-    that into 30.0. Validating captions against that invented number would let
-    subtitles run far past the real audio and still pass.
-    """
+def test_unknown_audio_duration_blocks_caption_burn(tmp_path, monkeypatch):
+    """Unknown duration cannot be replaced by a padding estimate or a pass."""
     from agent.modules import render
 
-    calls = []
-    monkeypatch.setattr(render, "_ffmpeg_burn_captions",
-                        lambda v, p, o: calls.append(p))
+    monkeypatch.setattr(
+        render, "_ffmpeg_burn_captions",
+        lambda *_a, **_k: pytest.fail("ffmpeg must not be reached with unknown audio duration"),
+    )
     video = tmp_path / "normalized.mp4"
     video.write_bytes(b"\x00" * 32)
     out = tmp_path / "final.mp4"
-    # Captions end at 1.1s; the real audio is unknown.
     vtt = _vtt(tmp_path, VTT)
 
-    render._burn_or_export(video, str(vtt), out, duration_s=0.0, video_id="v1")
-
-    assert len(calls) == 1, "render still proceeds on a probe failure"
+    with pytest.raises(RuntimeError, match="finite and positive"):
+        render._burn_or_export(video, str(vtt), out, duration_s=0.0, video_id="v1")
+    assert not out.exists()
 
 
 def test_captions_are_checked_against_real_audio_not_the_padding_fallback(tmp_path):
@@ -468,3 +478,32 @@ def test_captions_are_checked_against_real_audio_not_the_padding_fallback(tmp_pa
     fabricated = cap.validate_captions(f, 30.0)
     assert fabricated["passed"] is True
     assert fabricated["sync_checked"] is True
+
+
+def test_ass_chunks_do_not_carry_words_across_long_pauses(tmp_path):
+    """A later sentence must not be visible in an earlier cue's time range."""
+    from agent.modules import captions
+
+    vtt = _vtt(
+        tmp_path,
+        "WEBVTT\n\n"
+        "00:00:01.000 --> 00:00:01.500\nalpha\n\n"
+        "00:00:01.500 --> 00:00:02.000\nbeta\n\n"
+        "00:00:08.000 --> 00:00:09.000\ndelta\n",
+    )
+    ass = captions.vtt_to_ass(vtt, tmp_path / "caps.ass")
+    dialogue = [line for line in ass.read_text(encoding="utf-8").splitlines() if line.startswith("Dialogue:")]
+    assert len(dialogue) == 3
+    assert "alpha" in dialogue[0] and "beta" in dialogue[0]
+    assert "delta" not in dialogue[0]
+    assert "delta" not in dialogue[1]
+    assert "delta" in dialogue[2]
+
+
+def test_ass_caption_text_cannot_inject_override_tags(tmp_path):
+    from agent.modules import captions
+
+    vtt = _vtt(tmp_path, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{\\c&H000000FF}literal\n")
+    ass = captions.vtt_to_ass(vtt, tmp_path / "escaped.ass")
+    text = ass.read_text(encoding="utf-8")
+    assert r"\{" in text and r"\}" in text

@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "subject": {
+    "sha256": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890",
+    "asset_type": "font",
+    "filename": "DejaVuSans-Bold.ttf"
+  },
+  "provenance": {
+    "kind": "package",
+    "reference": "https://dejavu-fonts.github.io/",
+    "item_id": "Debian fonts-dejavu-core 2.37-8",
+    "creator": "DejaVu font contributors; upstream derived from Bitstream Vera"
+  },
+  "license": {
+    "id": "Bitstream Vera Font License 1.0",
+    "uri": "https://dejavu-fonts.github.io/",
+    "evidence_path": "evidence/dejavu-fonts-debian-copyright.txt",
+    "evidence_sha256": "63d3ba759d12804c5b31a9d5940d855c1820d1f5999e6b0872eb1c7ff045fbc9"
+  },
+  "permissions": {
+    "actions": [
+      "render",
+      "platform_upload",
+      "public_distribution"
+    ],
+    "usage": "both",
+    "attribution_required": false,
+    "attribution_text": null
+  },
+  "restrictions": [
+    "Keep the included notice with redistributed font software; do not use Bitstream or Vera marks to promote this project."
+  ],
+  "verification": {
+    "status": "verified",
+    "verified_by": "M3 evidence capture",
+    "verified_at": "2026-12-06T00:00:00+05:30",
+    "method": "SHA-256 matched to the installed Debian package file; included Debian copyright text supplies the license notice."
+  }
+}

@@ -26,6 +26,7 @@ Fails closed on every axis:
     recorded for another video -> refuse
     decision is not 'approved' -> refuse
     content hash mismatch      -> refuse
+    rights-manifest hash missing/changed -> refuse
     no approvers configured    -> refuse to even grant one
     clock nonsense             -> refuse
 
@@ -39,6 +40,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import time
 from datetime import UTC, datetime
 
@@ -152,6 +154,30 @@ def grant(
 
     if not content_hash:
         return False, "no content hash supplied; approval must bind to exact bytes"
+    if not re.fullmatch(r"[0-9a-f]{64}", content_hash):
+        return False, "content hash is malformed; expected lowercase SHA-256"
+    if decision not in {APPROVED, REJECTED}:
+        return False, "decision must be approved or rejected"
+    rights_snapshot_sha256 = None
+    if decision == APPROVED:
+        from agent.modules import qa
+
+        publishable, reason = qa.verify_publishable(video_id, None, content_hash)
+        if not publishable:
+            return False, f"render QA/rights gate refused approval: {reason}"
+        rights_snapshot_sha256 = qa.persisted_rights_snapshot_sha256(video_id, content_hash)
+        if not rights_snapshot_sha256:
+            return False, "render QA has no valid rights manifest digest to bind to this approval"
+        # Read the candidate digest, then revalidate against it so a concurrent
+        # QA-attestation update cannot silently change what this grant binds.
+        publishable, reason = qa.verify_publishable(
+            video_id,
+            None,
+            content_hash,
+            expected_rights_snapshot_sha256=rights_snapshot_sha256,
+        )
+        if not publishable:
+            return False, f"render QA/rights gate refused approval: {reason}"
 
     ttl = ttl_seconds()
     now = time.time()
@@ -162,14 +188,15 @@ def grant(
     conn = db.get_conn()
     conn.execute(
         "INSERT INTO approvals "
-        "(video_id, decision, approved_by, channel, content_hash, granted_at, expires_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "(video_id, decision, approved_by, channel, content_hash, rights_snapshot_sha256, granted_at, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             video_id,
             decision,
             identity,
             channel,
             content_hash,
+            rights_snapshot_sha256,
             datetime.fromtimestamp(now, tz=UTC).isoformat(),
             expires,
         ),
@@ -232,8 +259,8 @@ def verify(video_id: int, content_hash: str = "") -> tuple[bool, str]:
     try:
         conn = db.get_conn()
         row = conn.execute(
-            "SELECT decision, approved_by, channel, content_hash, granted_at, "
-            "expires_at, revoked_at FROM approvals "
+            "SELECT decision, approved_by, channel, content_hash, rights_snapshot_sha256, "
+            "granted_at, expires_at, revoked_at FROM approvals "
             "WHERE video_id=? ORDER BY id DESC LIMIT 1",
             (video_id,),
         ).fetchone()
@@ -281,5 +308,22 @@ def verify(video_id: int, content_hash: str = "") -> tuple[bool, str]:
             "approval does not match the file to be published — the render has "
             "changed since it was approved"
         )
+    rights_snapshot_hash = get("rights_snapshot_sha256") or ""
+    if not re.fullmatch(r"[0-9a-f]{64}", rights_snapshot_hash):
+        return False, "approval is not bound to a valid rights-manifest digest; refusing"
+
+    # Human approval is necessary but insufficient: QA and publish-scope rights
+    # are independently rechecked on every publish attempt, and the exact
+    # manifest reviewed with the approval must still be the current one.
+    from agent.modules import qa
+
+    publishable, reason = qa.verify_publishable(
+        video_id,
+        None,
+        content_hash,
+        expected_rights_snapshot_sha256=rights_snapshot_hash,
+    )
+    if not publishable:
+        return False, f"render QA/rights gate refused publication: {reason}"
 
     return True, f"approved by {get('approved_by')} via {get('channel')}"

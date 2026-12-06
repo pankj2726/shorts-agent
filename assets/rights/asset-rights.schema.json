@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shorts-agent.invalid/schemas/asset-rights-v1.json",
+  "title": "Shorts Agent asset rights record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "subject", "provenance", "license", "permissions", "restrictions", "verification"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "subject": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sha256", "asset_type", "filename"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "asset_type": {"enum": ["audio", "font", "image", "other", "video", "voice"]},
+        "filename": {"type": "string", "minLength": 1}
+      }
+    },
+    "provenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "reference", "item_id", "creator"],
+      "properties": {
+        "kind": {"enum": ["first_party", "generated", "licensed", "package", "public_domain", "provider"]},
+        "reference": {"type": "string", "minLength": 1},
+        "item_id": {"type": "string", "minLength": 1},
+        "creator": {"type": "string", "minLength": 1}
+      }
+    },
+    "license": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "uri", "evidence_path", "evidence_sha256"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "uri": {"type": "string", "minLength": 1},
+        "evidence_path": {"type": "string", "minLength": 1},
+        "evidence_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "permissions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["actions", "usage", "attribution_required", "attribution_text"],
+      "properties": {
+        "actions": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["render", "platform_upload", "public_distribution"]}},
+        "usage": {"enum": ["personal", "commercial", "both"]},
+        "attribution_required": {"type": "boolean"},
+        "attribution_text": {"type": ["string", "null"]}
+      }
+    },
+    "restrictions": {"type": "array", "items": {"type": "string"}},
+    "verification": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "verified_by", "verified_at", "method"],
+      "properties": {
+        "status": {"enum": ["verified", "pending", "rejected"]},
+        "verified_by": {"type": "string", "minLength": 1},
+        "verified_at": {"type": "string", "format": "date-time"},
+        "method": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

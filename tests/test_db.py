@@ -187,10 +187,54 @@ def test_every_expected_table_is_declared_exactly_once():
 # ─── Requires a live PostgreSQL server ───────────────────────────────────────
 
 @pytest.mark.skip(
-    reason="needs a live PostgreSQL server; not available in this sandbox "
-           "(no outbound network, no local cluster). The DDL above was applied "
-           "once to the managed project via the Supabase connector and verified "
-           "through information_schema."
+    reason="needs a live PostgreSQL server; not configured in this sandbox. "
+           "M3 validates the additive DDL statically and migrates SQLite locally; "
+           "no managed database was contacted."
 )
 def test_ensure_schema_against_a_live_server():
     raise NotImplementedError
+
+
+def test_m3_render_attestation_columns_migrate_existing_sqlite_state(tmp_path, monkeypatch):
+    """A legacy database receives additive columns without dropping video state."""
+    import sqlite3
+
+    path = tmp_path / "legacy.sqlite"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE videos (id INTEGER PRIMARY KEY, render_path TEXT, render_qa_ok INTEGER DEFAULT 0)")
+    old.execute("INSERT INTO videos (id, render_path, render_qa_ok) VALUES (1, 'old.mp4', 0)")
+    old.execute(
+        "CREATE TABLE approvals (id INTEGER PRIMARY KEY, video_id INTEGER, decision TEXT, "
+        "approved_by TEXT, channel TEXT, content_hash TEXT, granted_at TEXT, expires_at TEXT, "
+        "revoked_at TEXT, created_at TEXT)"
+    )
+    old.execute(
+        "INSERT INTO approvals (id, video_id, decision, content_hash) VALUES (1, 1, 'approved', 'legacy-hash')"
+    )
+    old.commit()
+    old.close()
+
+    monkeypatch.setattr(db, "DB_PATH", path)
+    conn = db.get_conn()
+    try:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
+        approval_columns = {row[1] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+        row = conn.execute("SELECT render_path, render_qa_ok FROM videos WHERE id=1").fetchone()
+        approval = conn.execute("SELECT decision, content_hash FROM approvals WHERE id=1").fetchone()
+    finally:
+        conn.close()
+    assert {"render_qa_json", "render_output_sha256", "render_contract_version"} <= columns
+    assert "rights_snapshot_sha256" in approval_columns
+    assert row["render_path"] == "old.mp4"
+    assert row["render_qa_ok"] == 0
+    assert approval["decision"] == "approved"
+    assert approval["content_hash"] == "legacy-hash"
+
+
+def test_postgres_ddl_has_additive_render_attestation_migration():
+    from agent.modules import db_pg
+
+    assert "ALTER TABLE shorts.videos ADD COLUMN IF NOT EXISTS render_qa_json TEXT" in db_pg.SCHEMA_DDL
+    assert "render_output_sha256 TEXT" in db_pg.SCHEMA_DDL
+    assert "render_contract_version TEXT" in db_pg.SCHEMA_DDL
+    assert "ALTER TABLE shorts.approvals ADD COLUMN IF NOT EXISTS rights_snapshot_sha256 TEXT" in db_pg.SCHEMA_DDL

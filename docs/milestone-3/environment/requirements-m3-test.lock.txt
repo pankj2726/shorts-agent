@@ -1,0 +1,15 @@
+# Exact Python packages used by the offline M3 test run (Python 3.13.18).
+# Includes direct test/runtime imports and their observed transitive packages.
+# Provider SDKs (edge-tts, Google APIs, Groq, psycopg, pytrends) are intentionally absent.
+certifi==2026.10.19
+charset-normalizer==3.5.3
+idna==3.20
+iniconfig==2.3.1
+packaging==26.4
+Pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.0.3
+requests==2.33.0
+tenacity==9.2.1
+urllib3==2.8.0

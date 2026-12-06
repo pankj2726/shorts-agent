@@ -257,3 +257,14 @@ def test_valid_custom_config_is_honoured(dest, monkeypatch):
     _patch(monkeypatch, _FakeResponse([b"ok" * 10]))
     assets._download("https://example.test/clip.mp4", dest)
     assert dest.exists()
+
+
+def test_model_controlled_keywords_cannot_escape_asset_output_dir(tmp_path):
+    output = tmp_path / "assets"
+    output.mkdir()
+    filename = assets._asset_filename("pexels", "../..//outside", "../../etc/passwd")
+    candidate = output / filename
+
+    assert candidate.parent.resolve() == output.resolve()
+    assert "/" not in filename and "\\" not in filename
+    assert ".." not in filename
