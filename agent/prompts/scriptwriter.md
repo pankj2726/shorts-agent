@@ -55,6 +55,4 @@ Connect back to the hook so viewers replay. End with one genuine question as a c
 - `contains_synthetic`: set true if the video will use realistic AI faces, cloned voices, or photoreal AI scenes.
 - Title: keyword near the start, under 60 characters, no misleading claims.
 - Tags: 5 specific tags, no duplicates of the title words.
-- Scene list: at most 8 scenes. The first `time_s` must be 0; later `time_s` values are strictly increasing start boundaries and must remain below `estimated_duration_s`.
-- Every scene must have a concise, non-empty `visual` and a non-empty `search_keyword`.
-- Rendering contract v1 paints both strings and the scene's start/end labels into deterministic pixels. In the explicit stock profile, the selected media must map one-to-one to scenes; missing/partial media is an error, never a silent substitute.
+- Scene list: one scene per 2–3 seconds, with a Pexels/Pixabay search keyword.

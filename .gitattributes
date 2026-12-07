@@ -1,2 +1,0 @@
-# Preserve upstream licensing evidence byte-for-byte; trailing whitespace is part of the source bytes and SHA-256 evidence.
-assets/rights/evidence/dejavu-fonts-debian-copyright.txt whitespace=-blank-at-eol

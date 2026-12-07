@@ -16,14 +16,11 @@ on:
 env:
   TZ: Asia/Kolkata
   PYTHONUNBUFFERED: "1"
-  # State store. DB_BACKEND defaults to sqlite when the variable is unset or
-  # blank; set it to 'postgres' plus the DATABASE_URL secret to switch.
-  DB_BACKEND: ${{ vars.DB_BACKEND }}
-  DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
 jobs:
   analytics:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 20
 
     steps:
@@ -32,22 +29,16 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
           cache: pip
 
       - name: Install deps
         run: pip install -r requirements.txt
 
       - name: Unpack ENV_FILE if provided
-        env:
-          ENV_FILE_CONTENT: ${{ secrets.ENV_FILE }}
+        if: "${{ secrets.ENV_FILE != '' }}"
         run: |
-          if [ -n "$ENV_FILE_CONTENT" ]; then
-            printf '%s\n' "$ENV_FILE_CONTENT" > .env
-            echo ".env written from ENV_FILE secret."
-          else
-            echo "::warning::secret ENV_FILE is empty; continuing without .env"
-          fi
+          echo "${{ secrets.ENV_FILE }}" > .env
 
       - name: Restore state DB
         uses: actions/cache@v4
