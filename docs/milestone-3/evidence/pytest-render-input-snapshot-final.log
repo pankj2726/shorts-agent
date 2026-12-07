@@ -1,7 +1,0 @@
-........................................................................ [ 34%]
-............s........................................................... [ 68%]
-.................s.................................................      [100%]
-=========================== short test summary info ============================
-SKIPPED [1] tests/test_db.py:189: needs a live PostgreSQL server; not configured in this sandbox. M3 validates the additive DDL statically and migrates SQLite locally; no managed database was contacted.
-SKIPPED [1] tests/test_render_integration.py:65: real-render evidence requires the isolated FFmpeg/ffprobe toolchain
-209 passed, 2 skipped in 1.33s

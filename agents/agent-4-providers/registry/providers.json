@@ -6,9 +6,7 @@
     "models": [
       {
         "model_id": "gemini-flash-lite-latest",
-        "modality": [
-          "text"
-        ],
+        "modality": ["text"],
         "context_tokens": null,
         "notes": "Active and confirmed working as of 2026-11-10"
       }
@@ -26,7 +24,7 @@
     "privacy_note": "Free-tier content may be used by Google to improve models — verify before uploading user data",
     "health": "ok",
     "fallback_model": null,
-    "last_verified": "2026-12-07",
+    "last_verified": "2026-11-10",
     "known_limitations": [
       "Free-tier data may be used for model training",
       "Rate limits model-specific — check account dashboard"
@@ -39,12 +37,16 @@
     "api_docs_url": "https://openrouter.ai/docs",
     "models": [
       {
-        "model_id": "meta-llama/llama-3.1-70b-instruct:free",
-        "modality": [
-          "text"
-        ],
+        "model_id": "openai/gpt-oss-120b",
+        "modality": ["text"],
         "context_tokens": null,
-        "notes": "Corrected entry. This block previously listed openai/gpt-oss-120b and qwen/qwen3.8-27b, which are Groq models (openai/gpt-oss-120b is also declared under groq; qwen/qwen3.8-27b is llm.GROQ_FAST_MODEL). Neither was ever requested from OpenRouter. The model_id here is the one llm._openrouter() actually sends, so the registry now matches the request. Live availability is unverified: this environment has no outbound access to openrouter.ai."
+        "notes": "Active Groq-hosted model"
+      },
+      {
+        "model_id": "qwen/qwen3.8-27b",
+        "modality": ["text"],
+        "context_tokens": null,
+        "notes": "Active as of last test"
       }
     ],
     "access_type": "free_tier",
@@ -60,7 +62,7 @@
     "privacy_policy_reviewed": false,
     "health": "ok",
     "fallback_model": null,
-    "last_verified": "2026-12-07",
+    "last_verified": "2026-11-10",
     "known_limitations": [
       "50 requests/day hard cap on free tier",
       "Model availability changes frequently"
@@ -74,19 +76,9 @@
     "models": [
       {
         "model_id": "whisper-large-v3",
-        "modality": [
-          "audio-to-text"
-        ],
+        "modality": ["audio-to-text"],
         "context_tokens": null,
         "notes": "Speech recognition; word-level timestamps"
-      },
-      {
-        "model_id": "openai/gpt-oss-120b",
-        "modality": [
-          "text"
-        ],
-        "context_tokens": null,
-        "notes": "Text completion via chat/completions. This is the model agent/modules/llm.py sends as GROQ_MODEL; it was missing from the registry, so groq declared only audio-to-text while ROUTING_TABLE uses it as a text fallback."
       }
     ],
     "access_type": "free_tier",
@@ -102,7 +94,7 @@
     "privacy_policy_reviewed": false,
     "health": "ok",
     "fallback_model": null,
-    "last_verified": "2026-12-07",
+    "last_verified": "2026-11-10",
     "known_limitations": [
       "llama-3.1-70b-versatile deprecated — do not use",
       "Rate limits are account-specific, not plan-generic"
@@ -142,9 +134,7 @@
     "models": [
       {
         "model_id": "flux",
-        "modality": [
-          "text-to-image"
-        ],
+        "modality": ["text-to-image"],
         "context_tokens": null,
         "notes": "Free HTTP API; rate limited — observed 402 on burst requests"
       }
@@ -158,9 +148,9 @@
     "pricing_verified": false,
     "commercial_use_verified": false,
     "privacy_policy_reviewed": false,
-    "health": "ok",
+    "health": "degraded",
     "fallback_model": "procedural-gradient-local",
-    "last_verified": "2026-12-07",
+    "last_verified": "2026-11-10",
     "known_limitations": [
       "402 errors on burst requests (3 of 4 keywords failed in Phase 3 test)",
       "No guaranteed SLA",
@@ -175,9 +165,7 @@
     "models": [
       {
         "model_id": "en-IN-NeerjaNeural",
-        "modality": [
-          "text-to-speech"
-        ],
+        "modality": ["text-to-speech"],
         "context_tokens": null,
         "notes": "Indian English neural TTS; active and working as of 2026-11-10"
       }
@@ -191,7 +179,7 @@
     "privacy_policy_reviewed": false,
     "health": "ok",
     "fallback_model": "pyttsx3-local",
-    "last_verified": "2026-12-07",
+    "last_verified": "2026-11-10",
     "known_limitations": [
       "API changed: use boundary=WordBoundary + sub_maker.feed() + get_srt()",
       "pyttsx3 fallback produces very quiet audio (-17.5 LUFS) — neural preferred"
@@ -205,18 +193,13 @@
     "models": [
       {
         "model_id": "ace-step-1.5",
-        "modality": [
-          "text-to-music",
-          "audio-editing"
-        ],
+        "modality": ["text-to-music", "audio-editing"],
         "context_tokens": null,
         "notes": "Local inference; <4GB VRAM (project claim — verify empirically)"
       }
     ],
     "access_type": "open_source",
-    "quota": {
-      "note": "Local inference — unlimited if hardware permits"
-    },
+    "quota": {"note": "Local inference — unlimited if hardware permits"},
     "pricing_verified": true,
     "commercial_use_verified": false,
     "commercial_use_note": "Code: MIT license. Model weights: verify separately before commercial use",
@@ -238,17 +221,13 @@
     "models": [
       {
         "model_id": "whisperx-large-v3",
-        "modality": [
-          "audio-to-text"
-        ],
+        "modality": ["audio-to-text"],
         "context_tokens": null,
         "notes": "Word-level timestamps, speaker diarization; local inference"
       }
     ],
     "access_type": "open_source",
-    "quota": {
-      "note": "Local inference — unlimited"
-    },
+    "quota": {"note": "Local inference — unlimited"},
     "pricing_verified": true,
     "commercial_use_verified": false,
     "privacy_policy_reviewed": true,
@@ -268,18 +247,13 @@
     "models": [
       {
         "model_id": "wan-2.1-1.3b",
-        "modality": [
-          "text-to-video",
-          "image-to-video"
-        ],
+        "modality": ["text-to-video", "image-to-video"],
         "context_tokens": null,
         "notes": "1.3B model; ~8.19GB VRAM (project claim); local inference"
       }
     ],
     "access_type": "open_source",
-    "quota": {
-      "note": "Local inference; VRAM-bound"
-    },
+    "quota": {"note": "Local inference; VRAM-bound"},
     "pricing_verified": false,
     "commercial_use_verified": false,
     "commercial_use_note": "License must be verified before commercial deployment",

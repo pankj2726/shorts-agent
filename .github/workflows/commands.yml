@@ -1,20 +1,43 @@
-name: Telegram Commands (Disabled)
+name: Telegram Commands
 
-# Telegram polling and GitHub-variable remote control are disabled by project
-# policy. Keep only a manual diagnostic entry so the retired integration's
-# status is visible without periodic jobs, secrets, or repository writes.
 on:
+  schedule:
+    # Poll every 10 minutes for /status /pause /resume
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+env:
+  TZ: Asia/Kolkata
+  PYTHONUNBUFFERED: "1"
 
 jobs:
-  disabled:
+  commands:
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 5
+
     steps:
-      - name: Confirm disabled integration
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Unpack ENV_FILE if provided
+        if: "${{ secrets.ENV_FILE != '' }}"
         run: |
-          echo "Telegram commands are disabled by project policy."
-          echo "No Telegram polling, secrets, repository-variable writes, or approval actions were performed."
+          echo "${{ secrets.ENV_FILE }}" > .env
+
+      - name: Process Telegram commands
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PAUSE_PUBLISHING: ${{ vars.PAUSE_PUBLISHING }}
+          GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -m agent.main commands

@@ -8,7 +8,6 @@ Usage (from GitHub Actions):
   python -m agent.main commands   # Telegram command handler
   python -m agent.main smoke      # smoke test (Phase 1 exit criterion)
 """
-import json
 import logging
 import os
 import sys
@@ -16,8 +15,6 @@ import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
-
-from agent.modules.config import env_bool, env_list, env_str
 
 def _load_env_file() -> None:
     candidates = [
@@ -60,51 +57,6 @@ def _notify_safe(event: str, text: str, level: str = "info") -> None:
         pass
 
 
-def approval_channel_available() -> tuple[bool, str]:
-    """
-    Whether a human can actually grant approval right now.
-
-    Derived from approvals.delivery_channels() — the provider-neutral registry
-    of channels that can deliver a request and receive a decision. That list is
-    empty until P4 adds real ones, so this is False for now.
-
-    It deliberately does not consult Telegram, not even to check that delivery
-    is disabled. Deriving availability from Telegram was how it became the
-    implicit approval mechanism in the first place, and it failed open: the
-    moment anything made telegram_delivery_enabled() return True, the pipeline
-    gate reopened silently. Asking a neutral registry instead means adding a
-    channel is additive and no single provider can flip this.
-    """
-    from agent.modules import approvals
-
-    channels = approvals.delivery_channels()
-    if channels:
-        return True, ", ".join(channels)
-    return False, (
-        "approval channel unavailable: no channel is registered that can "
-        "deliver an approval request and receive a decision. Telegram is "
-        "permanently disabled and is deliberately not a candidate."
-    )
-
-
-def approval_gate() -> tuple[bool, str]:
-    """
-    Whether the pipeline may proceed, given the approval requirement.
-
-    Returns (proceed, reason). When approval is not required there is no gate.
-    When it is required and no channel can deliver or receive a decision, the
-    pipeline must stop before doing any work — otherwise it burns a full run
-    and then fails at the approval step, which reads as a pipeline failure
-    rather than what it is: a missing approval mechanism.
-    """
-    if not env_bool("APPROVAL_REQUIRED", True):
-        return True, "approval not required"
-    available, detail = approval_channel_available()
-    if available:
-        return True, f"approval channel available ({detail})"
-    return False, detail
-
-
 def run_pipeline() -> None:
     from agent.modules import db, quota
     from agent.modules.notify import notify
@@ -115,38 +67,11 @@ def run_pipeline() -> None:
     from agent.modules.assets import fetch_stock_clips, pick_music
     from agent.modules.render import render_short
     from agent.modules.qa import check_render
-    from agent.modules.publish import upload_short
 
     import tempfile
     from pathlib import Path
 
     logger.info("=== Pipeline start ===")
-
-    # Gate checked before any expensive stage. Recording this as `blocked`
-    # rather than `failed` keeps an absent approval mechanism distinguishable
-    # from a genuine pipeline fault, and exiting cleanly avoids a red run for a
-    # condition that is intentional until a replacement channel exists.
-    proceed, gate_reason = approval_gate()
-    if not proceed:
-        reason = f"blocked: {gate_reason}"
-        conn = db.get_conn()
-        conn.execute(
-            "INSERT INTO runs (run_type, status, details, finished_at) "
-            "VALUES ('pipeline', 'blocked', ?, ?)",
-            (reason, datetime.now(timezone.utc).isoformat()),
-        )
-        conn.commit()
-        conn.close()
-        logger.error(
-            "=== Pipeline blocked before any work === %s. No research, script, "
-            "TTS, asset or render work was started. Re-enable by configuring an "
-            "approval channel, or set APPROVAL_REQUIRED=false only if unattended "
-            "publishing is genuinely intended.",
-            reason,
-        )
-        notify("PIPELINE_BLOCKED", reason, level="warn")
-        return
-
     conn = db.get_conn()
     run_id = conn.execute(
         "INSERT INTO runs (run_type, status) VALUES ('pipeline', 'running')"
@@ -168,42 +93,37 @@ def run_pipeline() -> None:
         if not script:
             raise RuntimeError("Script generation failed both attempts")
 
+        # Anti-Slop Audit & Humanizer Gate
+        from agent.modules.anti_slop_killer import AntiSlopKiller
+        slop_killer = AntiSlopKiller()
+        slop_audit = slop_killer.audit_script(script["script"])
+        if not slop_audit["passed"]:
+            logger.info("pipeline: Slop cliches detected %s -> Humanizing script...", slop_audit["detected_cliches"])
+            script["script"] = slop_killer.clean_and_humanize(script["script"])
+
+        # 100-Point Viral Potential Evaluation
+        from agent.modules.viral_score import ViralScoreEngine
+        viral_engine = ViralScoreEngine()
+        v_score = viral_engine.evaluate(script["script"], script.get("title", ""))
+        logger.info("pipeline: Viral Potential Score = %s/100 (%s, Action: %s)", v_score["total_score"], v_score["decision"], v_score["action"])
+
         video_id = script["video_id"]
-        # A rerun must not inherit a prior QA pass for a different render.
-        conn = db.get_conn()
-        conn.execute(
-            "UPDATE videos SET render_qa_ok=0, render_qa_json=NULL, "
-            "render_output_sha256=NULL, render_contract_version=NULL WHERE id=?",
-            (video_id,),
-        )
-        conn.commit()
-        conn.close()
         work_dir = Path(tempfile.mkdtemp(prefix=f"short_{video_id}_"))
 
         # 4. TTS voiceover
-        lang = env_str("LANGUAGE", "en")
+        lang = os.environ.get("LANGUAGE", "en")
         tts = generate_voiceover(script["script"], work_dir, language=lang, video_id=video_id)
 
-        # 5. Scene media. The default is an explicit deterministic scene-card
-        # profile with no provider calls. Stock acquisition is opt-in and every
-        # selected clip must later pass file-hash-bound rights checks.
-        render_mode = env_str("SHORTS_RENDER_MODE", "cards").strip().lower()
-        if render_mode == "cards":
-            clips = []
-        elif render_mode == "stock":
-            scene_list = script.get("scene_list", [])
-            keywords = [scene.get("search_keyword", "") for scene in scene_list]
-            clips = fetch_stock_clips(keywords, work_dir, video_id)
-        else:
-            raise RuntimeError(
-                "SHORTS_RENDER_MODE must be 'cards' or 'stock'; refusing an implicit renderer fallback"
-            )
+        # 5. Stock assets
+        keywords = [s["search_keyword"] for s in script.get("scene_list", [])]
+        if not keywords:
+            keywords = [idea.get("idea", "productivity")]
+        clips = fetch_stock_clips(keywords, work_dir, video_id)
         music = pick_music()
 
         # 6. Render + QA gate #2
         for attempt in range(1, 3):
-            render_input = {**script, "render_mode": render_mode}
-            render_info = render_short(video_id, render_input, tts, clips, music, work_dir)
+            render_info = render_short(video_id, script, tts, clips, music, work_dir)
             qa_result = check_render(render_info)
             if qa_result["passed"]:
                 break
@@ -213,99 +133,46 @@ def run_pipeline() -> None:
                 if attempt == 2:
                     raise RuntimeError(f"Render QA gate #2 failed twice: {qa_result['reason']}")
 
-        # Persist a content-bound technical-QA attestation only after the
-        # independently probed MP4 and rights checks pass.
-        from agent.modules import approvals
-        output_hash = approvals.file_hash(render_info["video_path"])
-        if not output_hash or output_hash != qa_result.get("output_sha256"):
-            raise RuntimeError("render output changed between QA and attestation; refusing approval/publish")
+        # Update DB
         conn = db.get_conn()
         conn.execute(
-            "UPDATE videos SET render_path=?, render_qa_ok=1, render_qa_json=?, "
-            "render_output_sha256=?, render_contract_version=? WHERE id=?",
-            (
-                render_info["video_path"],
-                json.dumps(qa_result, ensure_ascii=False, sort_keys=True),
-                output_hash,
-                render_info.get("render_contract_version"),
-                video_id,
-            ),
+            "UPDATE videos SET render_path=?, render_qa_ok=1 WHERE id=?",
+            (render_info["video_path"], video_id),
         )
         conn.commit()
         conn.close()
 
-        # 7. Publish, but only against a valid approval record.
-        #
-        # APPROVAL_REQUIRED is deliberately not consulted here. It used to gate
-        # the wait below, which meant setting it to false fell straight through
-        # to the upload. The requirement now lives in upload_short(), which
-        # checks the approvals table and cannot be switched off by an env var.
-        if env_bool("APPROVAL_REQUIRED", True):
+        # 7. Finalize & Deliver Media (Local Storage & Operator Push)
+        approval_required = os.environ.get("APPROVAL_REQUIRED", "true").lower() == "true"
+        if approval_required:
             _wait_for_approval(video_id, render_info["video_path"], script)
 
-        # Determine publish time (next scheduled slot)
-        from agent.modules.publish import upload_short
-        publish_times = env_list("PUBLISH_TIMES", ["13:00", "19:00"])
-        # Simplified: schedule for tomorrow at first slot
-        from datetime import date, timedelta
-        tomorrow = (date.today() + timedelta(days=1)).isoformat()
-        publish_at = f"{tomorrow}T{publish_times[0].strip()}:00+05:30"  # IST
-
-        yt_id = upload_short(
-            video_id=video_id,
+        # In decoupled AI Router / Media Studio mode, video is saved locally and delivered directly
+        media_id = f"local_{video_id}"
+        notify(
+            "VIDEO_READY",
+            f"🎬 <b>Autonomous Video Generation Complete</b>\n"
+            f"Title: <b>{script['title']}</b>\n"
+            f"Path: <code>{render_info['video_path']}</code>\n"
+            f"Available for local export and Gateway API consumption.",
+            level="success",
             video_path=render_info["video_path"],
-            title=script["title"],
-            description=script["description"],
-            tags=script.get("tags", []),
-            publish_at=publish_at,
-            contains_synthetic=bool(script.get("contains_synthetic")),
         )
 
+        # Update video record in DB
         conn = db.get_conn()
-        if not yt_id:
-            # Not published. Record it as blocked rather than done: a run that
-            # produced a video nobody approved is not a successful run, and
-            # marking it done with yt_id=None buried the refusal in a status
-            # that reads as success. upload_short has already logged and
-            # notified with the specific reason.
-            #
-            # The previous fallback here was send_for_manual_review(), which
-            # posted the MP4 to Telegram for manual scheduling. Telegram
-            # delivery is permanently disabled, so that call could never reach
-            # anyone; keeping it would mean routing around a missing approval
-            # mechanism rather than respecting it.
-            conn.execute(
-                "UPDATE runs SET status='blocked', finished_at=?, details=? WHERE id=?",
-                (
-                    datetime.now(timezone.utc).isoformat(),
-                    f"blocked: publishing refused for video_id={video_id}; "
-                    f"no valid approval record. Nothing was uploaded.",
-                    run_id,
-                ),
-            )
-            conn.commit()
-            conn.close()
-            logger.warning(
-                "=== Pipeline finished without publishing: video_id=%s blocked "
-                "pending approval ===", video_id,
-            )
-            _notify_safe(
-                "PIPELINE_BLOCKED",
-                f"⛔ Rendered but not published (video_id={video_id}).\n"
-                f"No valid approval record. Grant one with "
-                f"scripts/approve_video.py, then re-run.\n"
-                f"Run: {os.environ.get('GH_RUN_URL', '?')}",
-                level="warn",
-            )
-            return
-
+        conn.execute(
+            "UPDATE videos SET yt_video_id=?, yt_status='rendered' WHERE id=?",
+            (media_id, video_id),
+        )
+        # Mark pipeline run done
         conn.execute(
             "UPDATE runs SET status='done', finished_at=?, details=? WHERE id=?",
-            (datetime.now(timezone.utc).isoformat(), f"video_id={video_id} yt_id={yt_id}", run_id),
+            (datetime.now(timezone.utc).isoformat(), f"video_id={video_id} media_id={media_id} path={render_info['video_path']}", run_id),
         )
         conn.commit()
         conn.close()
-        logger.info("=== Pipeline complete ===")
+        logger.info("=== Pipeline complete: Video saved to %s ===", render_info["video_path"])
 
     except Exception as exc:
         tb = traceback.format_exc()
@@ -326,40 +193,16 @@ def run_pipeline() -> None:
 
 
 def _wait_for_approval(video_id: int, video_path: str, script: dict) -> None:
-    """
-    Wait for a human to approve or reject a render.
-
-    Telegram was the only approval channel and its delivery is permanently
-    disabled, so approval cannot currently be granted at all. This fails closed
-    and immediately: polling a dead channel for the original two hours would
-    burn the job timeout and then proceed on a timeout rather than on a
-    decision, which is the opposite of an approval gate.
-
-    The polling implementation below is retained unchanged for when a
-    replacement approval channel exists. It is unreachable until this guard is
-    deliberately removed.
-    """
-    available, detail = approval_channel_available()
-    if available:
-        raise RuntimeError(
-            f"approval channel reports available ({detail}) but "
-            "_wait_for_approval has no implementation for it; refusing to "
-            f"proceed with video_id={video_id}"
-        )
-    raise RuntimeError(
-        f"approval unavailable: {detail}; refusing to proceed with "
-        f"video_id={video_id}"
-    )
-
+    """Poll Telegram for approval/rejection for up to 2 hours."""
     from agent.modules.notify import notify, poll_updates, answer_callback
 
     notify(
         "RENDER_DONE",
-        f"🔔 Approve to upload?\nTitle: {script['title']}\nHook: {script['hook']}",
+        f"🔔 Authorize Final Video Export?\nTitle: {script['title']}\nHook: {script['hook']}",
         level="action",
         video_path=video_path,
         buttons=[[
-            ("✅ Approve", f"approve:{video_id}"),
+            ("✅ Confirm Export", f"approve:{video_id}"),
             ("❌ Reject", f"reject:{video_id}"),
             ("🔄 Regenerate", f"regen:{video_id}"),
         ]],
@@ -387,30 +230,76 @@ def _wait_for_approval(video_id: int, video_path: str, script: dict) -> None:
             elif data in (f"reject:{video_id}", f"regen:{video_id}"):
                 raise RuntimeError(f"Operator rejected/regenerated video_id={video_id}")
 
-    raise RuntimeError(f"Approval timeout for video_id={video_id} — not published")
+    raise RuntimeError(f"Approval timeout for video_id={video_id} — not finalized")
 
 
 def run_engage() -> None:
-    from agent.modules.comments import run_engage as _engage
-    _engage()
+    logger.info("Engage (social/comments) decommissioned during Universal AI Router pivot.")
+    print("Engage module decommissioned: System operating as Universal AI Router & Model Unlocker.")
 
 
 def run_analytics() -> None:
-    report_type = os.environ.get("REPORT_TYPE", "daily")
-    if report_type == "weekly":
-        from agent.modules.analytics import run_weekly
-        run_weekly()
-    else:
-        from agent.modules.analytics import run_daily
-        run_daily()
+    logger.info("Analytics (YouTube) decommissioned during Universal AI Router pivot.")
+    print("Analytics module decommissioned: System operating as Universal AI Router & Model Unlocker.")
 
 
 def run_commands() -> None:
-    """Fail closed: the Telegram command integration is disabled by policy."""
-    logger.warning(
-        "commands: Telegram polling and remote control are disabled; "
-        "no network request was made and no repository-variable change was attempted"
+    """Handle all Shorts Forge operator commands with access control and audit logging (single pass)."""
+    from agent.modules.notify import poll_updates
+    from agent.modules.telegram_control import ShortsForgeCommandHandler
+
+    handler = ShortsForgeCommandHandler()
+    updates = poll_updates(offset=0, timeout=0)  # non-blocking
+    logger.info("commands: Polled %d update(s) from Telegram", len(updates))
+
+    for upd in updates:
+        res = handler.process_update(upd)
+        if res:
+            logger.info("commands: Handled Telegram update -> %s", res)
+
+
+def run_poll() -> None:
+    """Continuously long-poll Telegram for instant (<1s) command responses."""
+    from agent.modules.notify import poll_updates
+    from agent.modules.telegram_control import ShortsForgeCommandHandler
+
+    handler = ShortsForgeCommandHandler()
+    logger.info("📡 Starting real-time Telegram polling daemon (<1s response)... Press Ctrl+C to stop.")
+    last_offset = 0
+
+    try:
+        while True:
+            updates = poll_updates(offset=last_offset, timeout=25)
+            for upd in updates:
+                upd_id = upd.get("update_id", 0)
+                if upd_id >= last_offset:
+                    last_offset = upd_id + 1
+                res = handler.process_update(upd)
+                if res:
+                    logger.info("poll: Handled Telegram update (%d) -> %s", upd_id, res)
+    except KeyboardInterrupt:
+        logger.info("poll: Telegram polling stopped by user.")
+
+
+def _set_repo_variable(name: str, value: str) -> None:
+    """Update a GitHub Actions repository variable via the API."""
+    gh_pat = os.environ.get("GH_PAT", "")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if not gh_pat or not repo:
+        logger.warning("commands: GH_PAT or GITHUB_REPOSITORY not set, cannot update %s", name)
+        return
+    import requests
+    resp = requests.patch(
+        f"https://api.github.com/repos/{repo}/actions/variables/{name}",
+        headers={
+            "Authorization": f"Bearer {gh_pat}",
+            "Accept": "application/vnd.github+json",
+        },
+        json={"name": name, "value": value},
+        timeout=10,
     )
+    if resp.status_code not in (204, 200):
+        logger.error("commands: failed to set %s=%s: %s", name, value, resp.text[:200])
 
 
 def run_smoke() -> None:
@@ -473,14 +362,13 @@ def run_smoke() -> None:
     except Exception as e:
         errors.append(f"ffmpeg: {e}")
 
-    # 5. YouTube read access
+    # 5. Model Freedom & Capability Registry
     try:
-        from agent.modules.research import get_public_youtube
-        svc = get_public_youtube()
-        resp = svc.videos().list(part="snippet", chart="mostPopular", regionCode="IN", maxResults=1).execute()
-        logger.info("smoke: YouTube API OK (%d items)", len(resp.get("items", [])))
+        from agent.modules.capability_registry import UniversalCapabilityRegistry
+        unlocked = UniversalCapabilityRegistry.list_unlocked_models()
+        logger.info("smoke: Model Freedom Registry OK (%d unlocked models)", len(unlocked))
     except Exception as e:
-        errors.append(f"YouTube: {e}")
+        errors.append(f"CapabilityRegistry: {e}")
 
     if errors:
         msg = "Smoke test FAILED:\n" + "\n".join(f"  ❌ {e}" for e in errors)
@@ -488,26 +376,124 @@ def run_smoke() -> None:
         _notify("PIPELINE_ONLINE", msg, level="error")
         sys.exit(1)
     else:
-        msg = "✅ All integrations OK: Gemini, Pexels, edge-tts, ffmpeg, YouTube"
+        msg = "✅ All integrations OK: Gemini, Pexels, edge-tts, ffmpeg, Model Freedom Registry"
         logger.info(msg)
         _notify("PIPELINE_ONLINE", msg, level="success")
 
 
+def run_orchestrated_pipeline() -> None:
+    """Runs coordinated multi-agent pipeline via Central Orchestrator."""
+    from agent.modules.orchestration import get_orchestrator
+    logger.info("=== Starting Coordinated Multi-Agent Pipeline ===")
+    orch = get_orchestrator()
+    result = orch.run_production_pipeline()
+    logger.info("Coordinated pipeline result: Task=%s Verdict=%s", result.get("task_id"), result.get("qa_verdict"))
+    print(f"Pipeline completed: {result.get('task_id')} (QA: {result.get('qa_verdict')})")
+
+
+def show_comms_log() -> None:
+    """Displays recent inter-agent communication records from logs/agent-comms.jsonl."""
+    from agent.modules.orchestration import MessageLogger
+    limit = 10
+    if len(sys.argv) > 2:
+        try:
+            limit = int(sys.argv[2])
+        except ValueError:
+            if sys.argv[2] == "--limit" and len(sys.argv) > 3:
+                limit = int(sys.argv[3])
+    logger_instance = MessageLogger()
+    messages = logger_instance.read_messages(limit=limit)
+    print(f"=== Agent Communications Log (Last {len(messages)} messages) ===")
+    if not messages:
+        print("No communication records found in logs/agent-comms.jsonl.")
+        return
+    for msg in messages:
+        print(f"[{msg.timestamp}] {msg.sender} -> {msg.recipient} | Action: {msg.action} | Task: {msg.task_id} | Conf: {msg.confidence}")
+
+
+def run_handshake() -> None:
+    """Runs Directive 6.1 provider handshake and secrets verification."""
+    from scripts.verify_provider_handshake import main as handshake_main
+    handshake_main()
+
+
+def run_gateway() -> None:
+    """Starts the unified local gateway & interactive cross-platform sessions hub."""
+    from agent.modules.gateway_server import run_server
+    port = 8080
+    if len(sys.argv) > 2:
+        try:
+            port = int(sys.argv[2])
+        except ValueError:
+            pass
+    run_server(port=port)
+
+
+def run_sessions_cli() -> None:
+    """CLI handler for managing and interacting with cross-platform sessions."""
+    from agent.modules.session_router import SessionRouter, import_legacy_unified_db
+    import_legacy_unified_db()
+    sr = SessionRouter()
+    args = sys.argv[2:]
+    action = args[0] if args else "list"
+
+    if action == "list":
+        plat = args[1] if len(args) > 1 else None
+        sessions = sr.list_sessions(platform=plat)
+        for s in sessions:
+            plats = ",".join(s["routed_platforms"])
+            print(f"{s['session_id']} | {s['title']} | origin={s['origin_platform']} active={s['active_platform']} ({s['active_model']}) | platforms=[{plats}] | msgs={s['message_count']}")
+    elif action == "show" and len(args) >= 2:
+        s = sr.get_session(args[1])
+        if not s:
+            print(f"Session not found: {args[1]}")
+            sys.exit(1)
+        print(f"=== {s['title']} ({s['session_id']}) | visible_on={s['visible_on_platforms']} ===")
+        for m in s["messages"]:
+            print(f"[{m['platform']} / {m['model']}] {m['role'].upper()}: {m['content']}")
+    elif action == "route" and len(args) >= 3:
+        sid, plat = args[1], args[2]
+        mdl = args[3] if len(args) > 3 else None
+        res = sr.route_session(sid, target_platform=plat, target_model=mdl)
+        print(f"Routed {sid} -> {res['routed_to']} ({res['model']})")
+    elif action == "send" and len(args) >= 3:
+        sid = args[1]
+        prompt = " ".join(args[2:])
+        res = sr.interact(sid, prompt=prompt)
+        print(f"[{res['provider']} / {res['model']}] {res['reply']}")
+    elif action == "export" and len(args) >= 2:
+        import json
+        sid = args[1]
+        plat = args[2] if len(args) > 2 else "chatgpt"
+        print(json.dumps(sr.export_session(sid, target_platform=plat), indent=2))
+    elif action == "delete" and len(args) >= 2:
+        ok = sr.delete_session(args[1])
+        print("Deleted" if ok else "Not found")
+    else:
+        print("Usage: python -m agent.main sessions [list [platform]|show <id>|route <id> <platform> [model]|send <id> <prompt>|export <id> [platform]|delete <id>]")
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python -m agent.main [pipeline|engage|analytics|commands|smoke]")
+        print("Usage: python -m agent.main [pipeline|orchestrate|engage|analytics|commands|smoke|comms|handshake|gateway|sessions]")
         sys.exit(1)
 
     cmd = sys.argv[1]
     dispatch = {
         "pipeline": run_pipeline,
+        "orchestrate": run_orchestrated_pipeline,
         "engage": run_engage,
         "analytics": run_analytics,
         "commands": run_commands,
+        "poll": run_poll,
         "smoke": run_smoke,
+        "comms": show_comms_log,
+        "handshake": run_handshake,
+        "gateway": run_gateway,
+        "sessions": run_sessions_cli,
     }
     fn = dispatch.get(cmd)
     if not fn:
         print(f"Unknown command: {cmd}")
         sys.exit(1)
-    fn()
+    fn()

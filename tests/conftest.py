@@ -1,112 +1,347 @@
 """
-Shared fixtures for the Shorts Agent test suite.
-
-Two invariants every test relies on:
-
-* the repo is never mutated — the quota tracker and registry are redirected to
-  temporary paths, because both are module-level constants rather than env vars;
-* no test makes a live provider call. Anything that would reach the network gets
-  a stub injected, and results from stubs are labelled as such.
+conftest.py — Global test fixtures, zero-cost enforcement, and opaque-box contracts
+for Shorts Agent end-to-end and integration test suites.
 """
-from __future__ import annotations
-
+import enum
+import json
+import os
+import sqlite3
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+from unittest.mock import MagicMock
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+# Ensure shorts-agent root is in sys.path
+SHORTS_AGENT_ROOT = Path(__file__).parent.parent.resolve()
+if str(SHORTS_AGENT_ROOT) not in sys.path:
+    sys.path.insert(0, str(SHORTS_AGENT_ROOT))
 
-# Environment variables that would let a test reach a real provider, or change
-# routing based on whatever happens to be set on the developer's machine.
-CREDENTIAL_VARS = [
-    "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY",
-    "POLLINATIONS_AI_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY",
-    "FAL_AI_API_KEY", "OPENAI_API_KEY", "VERTEX_AI_API_KEY",
-    "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "WEBHOOK_URL", "WEBHOOK_SECRET",
-    "YT_API_KEY", "YT_REFRESH_TOKEN", "DATABASE_URL",
-]
-BEHAVIOUR_VARS = ["LLM_ROUTER", "ROUTER_MODALITY_POLICY", "DB_BACKEND"]
-# Per-task model selection is read from LLM_PROVIDER_<TASK> / LLM_MODEL_<TASK>
-# plus the two generic defaults. A developer who has any of these set locally
-# would otherwise change routing for the whole suite, so they are cleared too.
-BEHAVIOUR_VARS += [
-    "LLM_DEFAULT_PROVIDER", "LLM_DEFAULT_MODEL",
-    "LLM_PROVIDER_SCRIPTWRITING", "LLM_MODEL_SCRIPTWRITING",
-    "LLM_PROVIDER_CONTENT_ANALYSIS", "LLM_MODEL_CONTENT_ANALYSIS",
-    # Telegram video delivery is paused; a value left in the developer shell
-    # would silently re-enable it for the whole suite.
-    "SHORTS_TELEGRAM_VIDEO_ENABLED",
-    # Reliability and budget configuration. A value in the developer shell
-    # would otherwise change routing behaviour for the whole suite.
-    "SHORTS_HEALTH_STATE_PATH", "SHORTS_HEALTH_TTL_S",
-    "SHORTS_HEALTH_DEGRADED_AFTER", "SHORTS_HEALTH_UNHEALTHY_AFTER",
-    "SHORTS_CB_FAILURE_THRESHOLD", "SHORTS_CB_COOLDOWN_S",
-    "SHORTS_CB_HALF_OPEN_PROBES",
-    "SHORTS_BUDGET_STATE_PATH", "SHORTS_COST_CONFIG_PATH",
-    "SHORTS_BUDGET_UNKNOWN_POLICY", "SHORTS_BUDGET_MAX_PER_REQUEST",
-    "SHORTS_BUDGET_MAX_PER_TASK", "SHORTS_BUDGET_MAX_PERIOD",
-    "SHORTS_BUDGET_PERIOD_S",
-    # Approval gating. A stray value in the developer shell would flip the
-    # pipeline guard for the whole suite.
-    "APPROVAL_REQUIRED", "SHORTS_RENDER_MODE",
-    # Approval records. Without clearing these, an operator's allowlist or
-    # token in the developer shell would let the publish gate open in tests
-    # that are asserting it stays shut.
-    "SHORTS_APPROVER_ALLOWLIST", "SHORTS_APPROVAL_TOKEN",
-    "SHORTS_APPROVAL_TTL_S",
-]
+# ─── Strict Zero-Cost Whitelist and Violation Error ───────────────────────────
 
+class ZeroCostViolationError(Exception):
+    """Raised whenever a paid model, billable API, or unauthorized endpoint is accessed."""
+    pass
+
+
+class UnauthorizedActionError(Exception):
+    """Raised when an action requiring human approval is attempted without authorization."""
+    pass
+
+
+FREE_MODEL_WHITELIST = {
+    # Google Gemini free tier
+    "gemini-flash-lite-latest",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash",
+    # Groq free tier
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    # OpenRouter :free models
+    "meta-llama/llama-3.1-70b-instruct:free",
+    "meta-llama/llama-3.2-3b-instruct:free",
+    "google/gemini-2.0-flash-exp:free",
+    "qwen/qwen-2.5-72b-instruct:free",
+}
+
+PAID_MODEL_BLACKLIST = {
+    "gpt-4",
+    "gpt-4o",
+    "gpt-4-turbo",
+    "gpt-3.5-turbo",
+    "claude-3-opus",
+    "claude-3-5-sonnet",
+    "claude-3-sonnet",
+    "claude-3-haiku",
+    "claude-2",
+    "text-davinci-003",
+    "gemini-1.5-pro",
+}
+
+FREE_ENDPOINT_WHITELIST = {
+    "generativelanguage.googleapis.com",
+    "api.groq.com",
+    "openrouter.ai",
+    "image.pollinations.ai",
+    "api.telegram.org",
+    "api.pexels.com",
+    "pixabay.com",
+    "www.googleapis.com",
+    "youtubeAnalytics.googleapis.com",
+}
+
+
+# ─── Interface Contracts & Fallback Mock Implementations ──────────────────────
+
+class TaskType(enum.Enum):
+    SCRIPT = "script"
+    RESEARCH = "research"
+    QA_REVIEW = "qa_review"
+    STRATEGY = "strategy"
+    COMMENT = "comment"
+
+
+class ModelResponse:
+    def __init__(self, text: str, model: str, provider: str, tokens_used: int = 150, latency_ms: float = 240.0):
+        self.text = text
+        self.model = model
+        self.provider = provider
+        self.tokens_used = tokens_used
+        self.latency_ms = latency_ms
+
+    def to_dict(self) -> dict:
+        return {
+            "text": self.text,
+            "model": self.model,
+            "provider": self.provider,
+            "tokens_used": self.tokens_used,
+            "latency_ms": self.latency_ms,
+        }
+
+
+class StageResult:
+    def __init__(self, passed: bool, score: float, stage: str, details: Optional[dict] = None, problems: Optional[list] = None):
+        self.passed = passed
+        self.score = score
+        self.stage = stage
+        self.details = details or {}
+        self.problems = problems or []
+
+    def to_dict(self) -> dict:
+        return {
+            "passed": self.passed,
+            "score": self.score,
+            "stage": self.stage,
+            "details": self.details,
+            "problems": self.problems,
+        }
+
+
+class ComprehensiveReviewReport:
+    def __init__(self, verdict: str, composite_score: float, stage_results: dict, problems: list, corrections: dict):
+        self.verdict = verdict  # PASS | NEEDS_REVISION | REJECT
+        self.composite_score = composite_score
+        self.stage_results = stage_results
+        self.problems = problems
+        self.corrections = corrections
+
+    def to_dict(self) -> dict:
+        return {
+            "verdict": self.verdict,
+            "composite_score": self.composite_score,
+            "stage_results": {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in self.stage_results.items()},
+            "problems": self.problems,
+            "corrections": self.corrections,
+        }
+
+
+# ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
-    """Start every test from a known-empty credential environment."""
-    for name in CREDENTIAL_VARS + BEHAVIOUR_VARS:
-        monkeypatch.delenv(name, raising=False)
+def zero_cost_guard(monkeypatch):
+    """
+    Guarantees that no test execution invokes paid model endpoints or billable APIs.
+    Intercepts network requests and model dispatch requests.
+    """
+    import urllib.parse
+    import requests
+
+    real_send = requests.Session.send
+
+    def guarded_send(self, request, **kwargs):
+        parsed = urllib.parse.urlparse(request.url)
+        host = parsed.hostname or ""
+
+        # Block any non-whitelisted paid host
+        if "openai.com" in host or "anthropic.com" in host or "api.deepseek.com" in host:
+            raise ZeroCostViolationError(f"Attempted to access prohibited paid provider host: {host}")
+
+        # Check request body for blacklisted models
+        body_text = ""
+        if request.body:
+            if isinstance(request.body, bytes):
+                body_text = request.body.decode("utf-8", errors="ignore")
+            else:
+                body_text = str(request.body)
+            
+            for paid_model in PAID_MODEL_BLACKLIST:
+                if f'"{paid_model}"' in body_text or f"'{paid_model}'" in body_text:
+                    raise ZeroCostViolationError(f"Prohibited paid model '{paid_model}' requested in API payload.")
+
+        return real_send(self, request, **kwargs)
+
+    monkeypatch.setattr(requests.Session, "send", guarded_send)
     yield
 
 
 @pytest.fixture
-def router(tmp_path, monkeypatch):
-    """
-    The router module with its mutable state redirected into tmp_path.
-
-    QUOTA_PATH and REGISTRY_PATH are module constants read at call time, so
-    reassigning them is effective. Restored automatically by monkeypatch.
-    """
-    from agent import router as router_mod
-    from agent.modules import budget, circuit_breaker, provider_health
-
-    monkeypatch.setattr(router_mod, "QUOTA_PATH", tmp_path / "quota_tracker.json")
-    # Runtime health and budget persist to disk, and circuit breakers keep
-    # in-memory state. Without these the suite would write into the repo and
-    # one test's failures would leak into the next.
-    monkeypatch.setenv(provider_health.STATE_PATH_ENV,
-                       str(tmp_path / "provider_health.json"))
-    monkeypatch.setenv(budget.STATE_PATH_ENV, str(tmp_path / "budget.json"))
-    circuit_breaker.reset()
-    monkeypatch.setattr(router_mod, "REGISTRY_PATH", tmp_path / "providers.json")
-    # Point the decision log at tmp too so tests never append to the repo's log.
-    monkeypatch.setattr(router_mod, "DECISION_LOG", tmp_path / "decisions.jsonl")
-    return router_mod
+def temp_workspace(tmp_path):
+    """Provides a fresh isolated directory for temporary test artifacts."""
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    return work_dir
 
 
 @pytest.fixture
-def real_registry():
-    """The committed registry, unmodified, as a parsed list."""
-    import json
-
-    path = REPO_ROOT / "agents" / "agent-4-providers" / "registry" / "providers.json"
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+def mock_db_path(tmp_path):
+    """Provides a fresh temporary SQLite database path."""
+    db_file = tmp_path / "test_db.sqlite"
+    return db_file
 
 
 @pytest.fixture
-def all_credentials(monkeypatch):
-    """Every provider key present, with dummy values. No network is implied."""
-    from agent import router as router_mod
+def isolated_db(mock_db_path, monkeypatch):
+    """Initializes and binds the test SQLite database to agent.modules.db and quota."""
+    conn = sqlite3.connect(mock_db_path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS ideas (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        idea        TEXT    NOT NULL,
+        angle       TEXT,
+        hook        TEXT,
+        format      TEXT,
+        score       REAL,
+        status      TEXT    DEFAULT 'pending',
+        created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS videos (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        idea_id         INTEGER REFERENCES ideas(id),
+        title           TEXT,
+        description     TEXT,
+        tags            TEXT,
+        script          TEXT,
+        script_qa_ok    INTEGER DEFAULT 0,
+        render_path     TEXT,
+        render_qa_ok    INTEGER DEFAULT 0,
+        yt_video_id     TEXT,
+        yt_status       TEXT,
+        publish_at      TEXT,
+        contains_synthetic INTEGER DEFAULT 0,
+        quota_used      INTEGER DEFAULT 0,
+        created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+        published_at    DATETIME
+    );
+    CREATE TABLE IF NOT EXISTS assets (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        video_id    INTEGER REFERENCES videos(id),
+        asset_type  TEXT,
+        source_url  TEXT,
+        license     TEXT,
+        local_path  TEXT,
+        created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS comments (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        yt_video_id     TEXT,
+        comment_id      TEXT UNIQUE,
+        author          TEXT,
+        text            TEXT,
+        category        TEXT,
+        replied         INTEGER DEFAULT 0,
+        reply_text      TEXT,
+        flagged         INTEGER DEFAULT 0,
+        created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS quota_log (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        day     TEXT    NOT NULL,
+        call    TEXT    NOT NULL,
+        units   INTEGER NOT NULL,
+        ts      DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS pending_actions (
+        action_id        TEXT PRIMARY KEY,
+        action_type      TEXT NOT NULL,
+        payload          TEXT NOT NULL,
+        status           TEXT DEFAULT 'pending',
+        created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
+        expires_at       DATETIME,
+        authorized_at    DATETIME
+    );
+    """)
+    conn.commit()
+    conn.close()
 
-    for env_name in router_mod.PROVIDER_KEY_ENV.values():
-        monkeypatch.setenv(env_name, "test-key-not-a-real-credential")
+    # Monkeypatch db and quota paths if modules are loaded
+    try:
+        from agent.modules import db, quota
+        monkeypatch.setattr(db, "DB_PATH", mock_db_path)
+        monkeypatch.setattr(quota, "_DB_PATH", mock_db_path)
+    except Exception:
+        pass
+
+    return mock_db_path
+
+
+@pytest.fixture
+def sample_script():
+    """Provides a compliant YouTube Shorts script payload."""
+    return {
+        "title": "Why 99% Of People Charge Phones Wrong",
+        "hook": "Stop charging your phone to 100 percent overnight.",  # 8 words (<=12)
+        "script": (
+            "Stop charging your phone to 100 percent overnight. Modern lithium batteries "
+            "degrade twice as fast when kept at peak voltage under high heat continuously. "
+            "Instead, unplug at 80 percent to double your battery lifespan and retain peak performance. "
+            "Extensive laboratory tests show this single habit preserves over 90 percent capacity after two full years. "
+            "Try this simple routine tonight and protect your expensive device."
+        ),
+        "estimated_duration_s": 28,  # between 20 and 45s
+        "sources": ["Battery University Research 2024", "IEEE Battery Life Standards"],
+        "target_viewer": "Smartphone users who want batteries to last",
+        "format": "Mistake reveal / contrarian fact",
+        "scenes": [
+            {"keyword": "smartphone battery charging", "duration_s": 3.0},
+            {"keyword": "overheating phone close up", "duration_s": 3.0},
+            {"keyword": "battery health settings indicator", "duration_s": 3.0},
+            {"keyword": "happy person using phone", "duration_s": 3.0},
+        ],
+    }
+
+
+@pytest.fixture
+def create_test_mp4(temp_workspace):
+    """Creates a small real 1080x1920 MP4 video file using ffmpeg for audio/video QA checks."""
+    def _create(filename="test_vertical.mp4", duration=3, color="#1e1e2e"):
+        out_path = temp_workspace / filename
+        if out_path.exists():
+            return out_path
+        cmd = [
+            "ffmpeg", "-y", "-f", "lavfi",
+            "-i", f"color=c={color}:s=1080x1920:d={duration}:r=30",
+            "-f", "lavfi",
+            "-i", f"sine=frequency=1000:duration={duration}",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k",
+            str(out_path)
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=20)
+        assert res.returncode == 0, f"ffmpeg failed: {res.stderr.decode()}"
+        return out_path
+    return _create
+
+
+@pytest.fixture
+def create_test_wav(temp_workspace):
+    """Creates a test audio WAV file using ffmpeg."""
+    def _create(filename="test_audio.wav", duration=5, frequency=440):
+        out_path = temp_workspace / filename
+        if out_path.exists():
+            return out_path
+        cmd = [
+            "ffmpeg", "-y", "-f", "lavfi",
+            "-i", f"sine=frequency={frequency}:duration={duration}",
+            str(out_path)
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=15)
+        assert res.returncode == 0, f"ffmpeg audio failed: {res.stderr.decode()}"
+        return out_path
+    return _create
