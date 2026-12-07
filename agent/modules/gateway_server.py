@@ -138,6 +138,7 @@ router = EmbeddedOmniRoute()
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
+    allow_reuse_address = True
 
 
 class GatewayHandler(BaseHTTPRequestHandler):
@@ -189,6 +190,12 @@ class GatewayHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         self.send_response(200)
         self._send_cors_headers()
+        self.end_headers()
+
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
 
     def do_GET(self) -> None:
