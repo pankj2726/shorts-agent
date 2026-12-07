@@ -18,8 +18,9 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("FederationRegistry")
 
-CONFIG_PATH = Path(r"C:\Users\Pankaj Bhati\OneDrive\Desktop\AutomateAgentWorkFlow\shorts-agent\agent\config\paid_router_config.json")
-STATE_PATH = Path(r"C:\Users\Pankaj Bhati\OneDrive\Desktop\AutomateAgentWorkFlow\shorts-agent\agent\state\federation_state.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+CONFIG_PATH = PROJECT_ROOT / "agent" / "config" / "paid_router_config.json"
+STATE_PATH = PROJECT_ROOT / "agent" / "state" / "federation_state.json"
 STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 

@@ -39,7 +39,8 @@ def _load_env_safe() -> None:
 
 _load_env_safe()
 
-CACHE_FILE = Path(r"C:\Users\Pankaj Bhati\OneDrive\Desktop\AutomateAgentWorkFlow\shorts-agent\temp\model_discovery_cache.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+CACHE_FILE = PROJECT_ROOT / "temp" / "model_discovery_cache.json"
 
 
 class DynamicModelDiscovery:
@@ -245,9 +246,7 @@ class DynamicModelDiscovery:
 class ModelEndpointProbe:
     """Active latency probe and health status monitor for model endpoints."""
 
-    HEALTH_CACHE_FILE = Path(
-        r"C:\Users\Pankaj Bhati\OneDrive\Desktop\AutomateAgentWorkFlow\shorts-agent\temp\model_health_matrix.json"
-    )
+    HEALTH_CACHE_FILE = PROJECT_ROOT / "temp" / "model_health_matrix.json"
 
     @classmethod
     def probe_provider_health(cls, provider: str, timeout: int = 5) -> Dict[str, Any]:
